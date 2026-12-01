@@ -30,6 +30,7 @@ const STUB_INTERNAL_TCP_PORT = Number(
 
 export function getNodeAddress(): string {
   const advertisedHost = process.env.ADVERTISE_HOST;
+
   if (advertisedHost) {
     return advertisedHost;
   }
@@ -40,6 +41,7 @@ export function getNodeAddress(): string {
   try {
     const parsed = new URL(normalized);
     const host = parsed.hostname;
+
     return host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
   } catch {
     return '127.0.0.1';
@@ -48,12 +50,14 @@ export function getNodeAddress(): string {
 
 export function getNodePort(): number {
   const advertisedPort = process.env.ADVERTISE_PORT;
+
   if (advertisedPort) {
     return Number(advertisedPort);
   }
 
   const grpcUrl = process.env.GRPC_URL ?? `0.0.0.0:${GRPC_DEFAULT_PORT}`;
   const matchedPort = grpcUrl.match(/:(\d+)$/);
+
   return matchedPort ? Number(matchedPort[1]) : GRPC_DEFAULT_PORT;
 }
 

@@ -57,6 +57,7 @@ type PendingDedupLog = {
 type HttpHeaders = Record<string, string | string[]>;
 
 const HTTP2_CLIENT_PREFACE = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
+const MAX_DECOMPRESSED_GRPC_BYTES = 4 * 1024 * 1024;
 
 const HTTP2_FRAME_TYPES: Record<number, string> = {
   0x0: 'DATA',
@@ -83,6 +84,7 @@ const HTTP2_SETTINGS: Record<number, string> = {
 
 export async function runTraceProxy(options: TraceOptions): Promise<void> {
   const tracer = createTracer(options);
+
   await tracer.listen();
 
   const shutdown = async () => {
@@ -98,11 +100,11 @@ export async function runTraceProxy(options: TraceOptions): Promise<void> {
 
   await new Promise<void>((resolve, reject) => {
     tracer.server.once('close', resolve);
-    tracer.server.once('error', reject);
+    tracer.server.once('error', () => reject(new Error('Trace proxy server error')));
   });
 }
 
-function createTracer(options: TraceOptions): {
+export function createTracer(options: TraceOptions): {
   close: () => Promise<void>;
   listen: () => Promise<void>;
   server: Server;
@@ -112,7 +114,6 @@ function createTracer(options: TraceOptions): {
   const publicHost = options.proxyHost ?? process.env.TRACE_PROXY_HOST ?? '127.0.0.1';
   const upstreamPort = Number(options.upstreamPort ?? process.env.TRACE_UPSTREAM_PORT ?? '2114');
   const upstreamHost = options.upstreamHost ?? process.env.TRACE_UPSTREAM_HOST ?? '127.0.0.1';
-  const maxBodyBytes = Number(process.env.TRACE_MAX_BODY_BYTES ?? '4096');
   const dedupeWindowMs = Number(process.env.TRACE_DEDUPE_WINDOW_MS ?? '1000');
   const traceVerbosity = (options.verbosity ?? process.env.TRACE_VERBOSITY ?? 'info').toLowerCase();
   const useDefaultSuppressions = options.useDefaultSuppressions ?? process.env.TRACE_USE_DEFAULT_SUPPRESSIONS !== '0';
@@ -124,10 +125,7 @@ function createTracer(options: TraceOptions): {
     options.suppressHttp2FrameTypes ?? process.env.TRACE_SUPPRESS_HTTP2_FRAME_TYPES,
     useDefaultSuppressions ? ['settings', 'window_update', 'ping'] : [],
   );
-  const suppressHttp1Headers =
-    options.suppressHttp1Headers ?? process.env.TRACE_SUPPRESS_HTTP1_HEADERS === '1';
-  const suppressHttp1Bodies =
-    options.suppressHttp1Bodies ?? process.env.TRACE_SUPPRESS_HTTP1_BODIES === '1';
+
   const grpcMethodDescriptors = loadGrpcMethodDescriptors(repoRoot);
   const pendingDedupLogs = new Map<string, PendingDedupLog>();
 
@@ -138,10 +136,12 @@ function createTracer(options: TraceOptions): {
   ): void => {
     if (!dedupeKey || !summaryLabel) {
       console.info(lines.join('\n'));
+
       return;
     }
 
     const existing = pendingDedupLogs.get(dedupeKey);
+
     if (!existing) {
       console.info(lines.join('\n'));
       pendingDedupLogs.set(dedupeKey, {
@@ -153,6 +153,7 @@ function createTracer(options: TraceOptions): {
           flushDedupLog(dedupeKey);
         }, dedupeWindowMs),
       });
+
       return;
     }
 
@@ -166,11 +167,13 @@ function createTracer(options: TraceOptions): {
 
   const flushDedupLog = (dedupeKey: string): void => {
     const entry = pendingDedupLogs.get(dedupeKey);
+
     if (!entry) {
       return;
     }
 
     pendingDedupLogs.delete(dedupeKey);
+
     if (entry.count <= 1) {
       return;
     }
@@ -179,6 +182,7 @@ function createTracer(options: TraceOptions): {
       (entry.lastSeenAt - entry.firstSeenAt) /
       1000
     ).toFixed(1);
+
     console.info(
       `[trace] repeated ${entry.summaryLabel} x${entry.count - 1} in ${durationSeconds}s`,
     );
@@ -187,35 +191,17 @@ function createTracer(options: TraceOptions): {
   const flushAllDedupLogs = (): void => {
     for (const key of [...pendingDedupLogs.keys()]) {
       const entry = pendingDedupLogs.get(key);
+
       if (entry) {
         clearTimeout(entry.timer);
       }
+
       flushDedupLog(key);
     }
   };
 
   const isDebugVerbosity = (): boolean => traceVerbosity === 'debug';
 
-  const formatBody = (bodyBuffer: Buffer, headers: HttpHeaders): string => {
-    if (!bodyBuffer.length) {
-      return '';
-    }
-
-    const contentTypeHeader = headers['content-type'];
-    const contentType = Array.isArray(contentTypeHeader)
-      ? contentTypeHeader[0]
-      : contentTypeHeader;
-    const text = bodyBuffer.toString('utf8');
-
-    if (
-      typeof contentType === 'string' &&
-      contentType.includes('application/json')
-    ) {
-      return truncateText(tryParseJson(text), maxBodyBytes);
-    }
-
-    return truncateText(text, maxBodyBytes);
-  };
 
   const shouldSuppressHttp1 = (requestPath?: string): boolean =>
     Boolean(requestPath && suppressedHttpPaths.has(requestPath.toLowerCase()));
@@ -230,13 +216,16 @@ function createTracer(options: TraceOptions): {
     context: TraceContext,
   ): string[] => {
     const messages = parseGrpcMessages(payload);
+
     if (messages.length === 0) {
-      return isDebugVerbosity() ? [`dataPreview=${previewHex(payload)}`] : [];
+      return [];
     }
 
     const details: string[] = [];
+
     for (const [index, message] of messages.entries()) {
       const labelPrefix = messages.length > 1 ? `grpc[${index}]` : 'grpc';
+
       details.push(
         `${labelPrefix} compressed=${message.compressedFlag} messageLength=${message.message.length}`,
       );
@@ -245,6 +234,7 @@ function createTracer(options: TraceOptions): {
         message.message,
         message.compressedFlag,
       );
+
       if (!decompressed.ok) {
         details.push(`${labelPrefix} decodeSkipped=${decompressed.reason}`);
         continue;
@@ -257,19 +247,13 @@ function createTracer(options: TraceOptions): {
         context,
         grpcMethodDescriptors,
       );
+
       if (decoded) {
-        details.push(
-          `${labelPrefix} method=${decoded.label} body=\n${truncateText(
-            formatDecodedMessage(decoded.value, traceVerbosity),
-            2000,
-          )}`,
-        );
+        details.push(`${labelPrefix} method=${decoded.label}`);
         continue;
       }
 
-      details.push(
-        `${labelPrefix} undecoded hex=${previewHex(decompressed.message, 64)}`,
-      );
+      details.push(`${labelPrefix} undecoded`);
     }
 
     return details;
@@ -282,6 +266,7 @@ function createTracer(options: TraceOptions): {
     context: TraceContext,
   ): void => {
     const frameType = HTTP2_FRAME_TYPES[frame.type] ?? `UNKNOWN(${frame.type})`;
+
     if (shouldSuppressHttp2(frameType)) {
       return;
     }
@@ -300,7 +285,7 @@ function createTracer(options: TraceOptions): {
     } else if (frame.type === 0x6) {
       details.push(`ack=${Boolean(frame.flags & 0x1)}`);
     } else if (frame.type === 0x7) {
-      details.push(describeGoawayFrame(frame.payload, maxBodyBytes));
+      details.push(describeGoawayFrame(frame.payload));
     } else if (frame.type === 0x8 && frame.payload.length >= 4) {
       details.push(
         `windowSizeIncrement=${frame.payload.readUInt32BE(0) & 0x7fffffff}`,
@@ -311,9 +296,6 @@ function createTracer(options: TraceOptions): {
       details.push(`headerBlockBytes=${frame.payload.length}`);
     }
 
-    if (details.length === 0 && frame.payload.length > 0 && isDebugVerbosity()) {
-      details.push(`hex=${previewHex(frame.payload)}`);
-    }
 
     if (!isDebugVerbosity()) {
       if ((frame.type === 0x1 || frame.type === 0x9) && details.length === 0) {
@@ -340,6 +322,7 @@ function createTracer(options: TraceOptions): {
       String(frame.streamId),
       frame.payload.toString('base64'),
     ]);
+
     logTrace(lines, dedupeKey, `${direction} HTTP/2 ${frameType} stream=${frame.streamId}`);
   };
 
@@ -356,6 +339,7 @@ function createTracer(options: TraceOptions): {
 
     if (direction === 'client->upstream') {
       const parsed = extractHttp1MethodAndPath(startLine);
+
       requestMethod = parsed.method;
       requestPath = parsed.path;
 
@@ -367,6 +351,7 @@ function createTracer(options: TraceOptions): {
       }
     } else {
       const request = context.http1RequestQueue.shift();
+
       requestMethod = request?.method;
       requestPath = request?.path;
     }
@@ -375,28 +360,12 @@ function createTracer(options: TraceOptions): {
       return;
     }
 
-    const bodyText = formatBody(bodyBuffer, headers);
-    const contentTypeHeader = headers['content-type'];
-    const contentType = Array.isArray(contentTypeHeader)
-      ? contentTypeHeader[0]
-      : contentTypeHeader ?? 'unknown';
+    const safeStartLine = direction === 'client->upstream'
+      ? `${requestMethod ?? '?'} [target omitted] HTTP/1.1`
+      : 'HTTP/1 response';
     const lines = [
-      `[trace] ${direction} ${clientAddress} ${startLine} content-type=${contentType} bytes=${bodyBuffer.length}`,
+      `[trace] ${direction} ${clientAddress} ${safeStartLine} bytes=${bodyBuffer.length}`,
     ];
-
-    if (
-      isDebugVerbosity() &&
-      !suppressHttp1Headers &&
-      Object.keys(headers).length > 0
-    ) {
-      lines.push(
-        `[trace] ${direction} ${clientAddress} headers=${JSON.stringify(headers)}`,
-      );
-    }
-
-    if (!suppressHttp1Bodies && bodyText) {
-      lines.push(`[trace] ${direction} ${clientAddress} body=\n${bodyText}`);
-    }
 
     const dedupeKey = createSignature([
       'http1',
@@ -409,8 +378,9 @@ function createTracer(options: TraceOptions): {
     ]);
     const summaryLabel =
       direction === 'client->upstream'
-        ? `${direction} ${requestMethod ?? '?'} ${requestPath ?? startLine}`
-        : `${direction} ${requestMethod ?? '?'} ${requestPath ?? '?'} -> ${startLine}`;
+        ? `${direction} ${requestMethod ?? '?'} [target omitted]`
+        : `${direction} ${requestMethod ?? '?'} HTTP/1 response`;
+
     logTrace(lines, dedupeKey, summaryLabel);
   };
 
@@ -447,7 +417,7 @@ function createTracer(options: TraceOptions): {
             );
           } else {
             console.info(
-              `[trace] ${direction} ${clientAddress} unknown ascii="${previewAscii(chunk)}" hex=${previewHex(chunk)}`,
+              `[trace] ${direction} ${clientAddress} unknown bytes=${chunk.length}`,
             );
             parser = { push() {} };
           }
@@ -480,12 +450,33 @@ function createTracer(options: TraceOptions): {
 
     clientSocket.on('data', (chunk) => {
       clientSniffer.push(chunk);
-      upstreamSocket.write(chunk);
+
+      if (!upstreamSocket.write(chunk)) {
+        clientSocket.pause();
+      }
     });
+
+    upstreamSocket.on('drain', () => clientSocket.resume());
 
     upstreamSocket.on('data', (chunk) => {
       upstreamSniffer.push(chunk);
-      clientSocket.write(chunk);
+
+      if (!clientSocket.write(chunk)) {
+        upstreamSocket.pause();
+      }
+    });
+
+    clientSocket.on('drain', () => upstreamSocket.resume());
+
+    clientSocket.on('close', () => {
+      if (!upstreamSocket.readableEnded) {
+        upstreamSocket.destroy();
+      }
+    });
+    upstreamSocket.on('close', () => {
+      if (!clientSocket.readableEnded) {
+        clientSocket.destroy();
+      }
     });
 
     clientSocket.on('end', () => {
@@ -497,12 +488,12 @@ function createTracer(options: TraceOptions): {
     });
 
     clientSocket.on('error', (error) => {
-      console.warn(`[trace] client error ${clientAddress} ${error.message}`);
+      console.warn(`[trace] client error ${clientAddress}`);
       upstreamSocket.destroy(error);
     });
 
     upstreamSocket.on('error', (error) => {
-      console.warn(`[trace] upstream error ${clientAddress} ${error.message}`);
+      console.warn(`[trace] upstream error ${clientAddress}`);
       clientSocket.destroy(error);
     });
   });
@@ -515,11 +506,11 @@ function createTracer(options: TraceOptions): {
         server.listen(publicPort, publicHost, () => {
           server.off('error', reject);
           console.info(
-            `[trace] proxy listening on ${publicHost}:${publicPort} -> ${upstreamHost}:${upstreamPort}`,
+            `[trace] proxy listening on port ${publicPort} -> upstream port ${upstreamPort}`,
           );
           resolve();
         });
-      });
+      }).catch(() => { throw new Error('Trace proxy could not listen'); });
     },
     async close(): Promise<void> {
       flushAllDedupLogs();
@@ -527,6 +518,7 @@ function createTracer(options: TraceOptions): {
         server.close((error) => {
           if (error) {
             reject(error);
+
             return;
           }
 
@@ -559,6 +551,7 @@ class Http1MessageParser {
 
     while (true) {
       const headerEndIndex = this.buffer.indexOf('\r\n\r\n');
+
       if (headerEndIndex === -1) {
         return;
       }
@@ -579,6 +572,7 @@ class Http1MessageParser {
       }
 
       const bodyBuffer = this.buffer.subarray(headerEndIndex + 4, messageLength);
+
       this.buffer = this.buffer.subarray(messageLength);
       this.logHttp1Message(
         this.direction,
@@ -629,6 +623,7 @@ class Http2FrameParser {
             `[trace] ${this.direction} ${this.clientAddress} HTTP/2 client preface`,
           );
         }
+
         this.buffer = this.buffer.subarray(HTTP2_CLIENT_PREFACE.length);
       }
 
@@ -683,6 +678,7 @@ function loadGrpcMethodDescriptors(repoRoot: string): GrpcMethodDescriptor[] {
   ) as unknown as Record<string, Record<string, Record<string, unknown>>>;
 
   const descriptors: GrpcMethodDescriptor[] = [];
+
   for (const serviceDefinition of Object.values(definition)) {
     if (!serviceDefinition || typeof serviceDefinition !== 'object') {
       continue;
@@ -757,38 +753,11 @@ function resolveProtoDir(repoRoot: string): string {
 function exists(targetPath: string): boolean {
   try {
     accessSync(targetPath);
+
     return true;
   } catch {
     return false;
   }
-}
-
-function previewAscii(buffer: Buffer, length = 96): string {
-  return buffer
-    .subarray(0, length)
-    .toString('utf8')
-    .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n');
-}
-
-function previewHex(buffer: Buffer, length = 24): string {
-  return buffer.subarray(0, length).toString('hex');
-}
-
-function tryParseJson(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
-function truncateText(text: string, maxLength: number): string {
-  if (text.length <= maxLength) {
-    return text;
-  }
-
-  return `${text.slice(0, maxLength)}\n... [truncated ${text.length - maxLength} chars]`;
 }
 
 function createSignature(parts: string[]): string {
@@ -797,6 +766,7 @@ function createSignature(parts: string[]): string {
 
 function parseCsvSet(value: string | undefined, fallback: string[] = []): Set<string> {
   const source = value ?? fallback.join(',');
+
   return new Set(
     source
       .split(',')
@@ -810,12 +780,14 @@ function normalizeHeaders(headerLines: string[]): HttpHeaders {
 
   for (const line of headerLines) {
     const separatorIndex = line.indexOf(':');
+
     if (separatorIndex === -1) {
       continue;
     }
 
     const name = line.slice(0, separatorIndex).trim().toLowerCase();
     const value = line.slice(separatorIndex + 1).trim();
+
     if (!name) {
       continue;
     }
@@ -857,6 +829,7 @@ function extractHttp1MethodAndPath(startLine: string): {
   path?: string;
 } {
   const parts = startLine.split(' ');
+
   if (parts.length < 2) {
     return {};
   }
@@ -921,22 +894,14 @@ function decompressGrpcMessage(
     };
   }
 
-  try {
-    return { ok: true, message: zlib.gunzipSync(message) };
-  } catch {
-    // Try the next supported compression format.
-  }
-
-  try {
-    return { ok: true, message: zlib.inflateSync(message) };
-  } catch {
-    // Try the next supported compression format.
-  }
-
-  try {
-    return { ok: true, message: zlib.brotliDecompressSync(message) };
-  } catch {
-    // Fall through to the unsupported-compression result below.
+  for (const decompress of [zlib.gunzipSync, zlib.inflateSync, zlib.brotliDecompressSync]) {
+    try {
+      return { ok: true, message: decompress(message, { maxOutputLength: MAX_DECOMPRESSED_GRPC_BYTES }) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+        return { ok: false, reason: 'decompressed message exceeds 4 MiB limit' };
+      }
+    }
   }
 
   return {
@@ -955,12 +920,14 @@ function decodeGrpcMessage(
   | { label: string; value: unknown }
   | undefined {
   const knownMethod = context.http2StreamMethods.get(streamId);
+
   if (knownMethod) {
     try {
       const value =
         direction === 'client->upstream'
           ? knownMethod.requestDeserialize(message)
           : knownMethod.responseDeserialize(message);
+
       return {
         label: knownMethod.label,
         value,
@@ -984,6 +951,7 @@ function decodeGrpcMessage(
     try {
       const value = descriptor.requestDeserialize(message);
       const roundTrip = descriptor.requestSerialize(value);
+
       if (!Buffer.from(roundTrip).equals(message)) {
         continue;
       }
@@ -1000,11 +968,13 @@ function decodeGrpcMessage(
 
   candidates.sort((left, right) => right.score - left.score);
   const [best] = candidates;
+
   if (!best || best.score === 0) {
     return undefined;
   }
 
   context.http2StreamMethods.set(streamId, best.descriptor);
+
   return {
     label: best.descriptor.label,
     value: best.value,
@@ -1049,111 +1019,6 @@ function scoreDecodedValue(value: unknown): number {
   return 0;
 }
 
-function formatDecodedMessage(value: unknown, traceVerbosity: string): string {
-  const normalizedValue =
-    traceVerbosity === 'debug' ? value : simplifyDecodedValue(value);
-
-  return JSON.stringify(
-    normalizedValue,
-    (_key: string, currentValue: unknown) => {
-      if (Buffer.isBuffer(currentValue) || currentValue instanceof Uint8Array) {
-        const buffer = Buffer.from(currentValue);
-        if (buffer.length === 0) {
-          return 'Uint8Array(0)';
-        }
-
-        const ascii = buffer.toString('utf8');
-        const printable = /^[\x20-\x7e]+$/.test(ascii);
-        return printable
-          ? `Uint8Array(${buffer.length}) ascii=${JSON.stringify(ascii)}`
-          : `Uint8Array(${buffer.length}) hex=${buffer.toString('hex').slice(0, 96)}`;
-      }
-
-      return currentValue;
-    },
-    2,
-  );
-}
-
-function simplifyDecodedValue(value: unknown, key = ''): unknown {
-  if (value === null || value === undefined) {
-    return value;
-  }
-
-  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
-    return simplifyBinaryValue(Buffer.from(value), key);
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => simplifyDecodedValue(item));
-  }
-
-  if (typeof value === 'object') {
-    const output: Record<string, unknown> = {};
-    for (const [childKey, childValue] of Object.entries(
-      value as Record<string, unknown>,
-    )) {
-      output[childKey] = simplifyDecodedValue(childValue, childKey);
-    }
-    return output;
-  }
-
-  return value;
-}
-
-function simplifyBinaryValue(buffer: Buffer, key: string): unknown {
-  if (buffer.length === 0) {
-    return '';
-  }
-
-  const utf8 = buffer.toString('utf8');
-  const isMostlyPrintable = isPrintableText(utf8);
-  const lowerKey = key.toLowerCase();
-
-  if (
-    isMostlyPrintable &&
-    (lowerKey.includes('data') ||
-      lowerKey.includes('metadata') ||
-      lowerKey.includes('name'))
-  ) {
-    if (
-      (utf8.startsWith('{') && utf8.endsWith('}')) ||
-      (utf8.startsWith('[') && utf8.endsWith(']'))
-    ) {
-      try {
-        const parsed: unknown = JSON.parse(utf8);
-        return parsed;
-      } catch {
-        // Leave printable data as plain text when it is not valid JSON.
-      }
-    }
-
-    return utf8;
-  }
-
-  if (isMostlyPrintable) {
-    return utf8;
-  }
-
-  return `hex:${buffer.toString('hex')}`;
-}
-
-function isPrintableText(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const codePoint = value.charCodeAt(index);
-    const isTab = codePoint === 0x09;
-    const isLineFeed = codePoint === 0x0a;
-    const isCarriageReturn = codePoint === 0x0d;
-    const isPrintableAscii = codePoint >= 0x20 && codePoint <= 0x7e;
-
-    if (!isTab && !isLineFeed && !isCarriageReturn && !isPrintableAscii) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
 function describeSettingsFrame(flags: number, payload: Buffer): string {
   if (flags & 0x1) {
     return 'ack=true';
@@ -1164,28 +1029,24 @@ function describeSettingsFrame(flags: number, payload: Buffer): string {
   }
 
   const entries: string[] = [];
+
   for (let offset = 0; offset < payload.length; offset += 6) {
     const id = payload.readUInt16BE(offset);
     const value = payload.readUInt32BE(offset + 2);
+
     entries.push(`${HTTP2_SETTINGS[id] ?? `SETTING_${id}`}=${value}`);
   }
 
   return `settings=${entries.join(', ')}`;
 }
 
-function describeGoawayFrame(payload: Buffer, maxBodyBytes: number): string {
+function describeGoawayFrame(payload: Buffer): string {
   if (payload.length < 8) {
     return `goawayBytes=${payload.length}`;
   }
 
   const lastStreamId = payload.readUInt32BE(0) & 0x7fffffff;
   const errorCode = payload.readUInt32BE(4);
-  const debugData =
-    payload.length > 8
-      ? truncateText(payload.subarray(8).toString('utf8'), Math.min(maxBodyBytes, 256))
-      : '';
 
-  return debugData
-    ? `lastStreamId=${lastStreamId} errorCode=${errorCode} debug=${JSON.stringify(debugData)}`
-    : `lastStreamId=${lastStreamId} errorCode=${errorCode}`;
+  return `lastStreamId=${lastStreamId} errorCode=${errorCode}`;
 }

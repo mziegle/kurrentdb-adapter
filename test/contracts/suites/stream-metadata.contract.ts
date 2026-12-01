@@ -219,6 +219,7 @@ async function readAllEventsForStream(
     });
 
   const received: Array<{ streamId: string; type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;

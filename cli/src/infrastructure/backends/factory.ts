@@ -11,6 +11,7 @@ export async function createBackendClient(
   if (backendConfig.kind === 'kurrent') {
     try {
       const module = await import('./kurrent-backend-client.js');
+
       return new module.KurrentBackendClient(backend, backendConfig.connectionString);
     } catch (error) {
       throw new Error(

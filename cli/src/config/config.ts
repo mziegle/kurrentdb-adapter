@@ -40,6 +40,7 @@ async function maybeLoadConfigFile(): Promise<ConfigFileLoad> {
 
   try {
     const content = await readFile(configPath, 'utf8');
+
     return {
       config: JSON.parse(content) as Partial<CliConfig>,
       configPath,

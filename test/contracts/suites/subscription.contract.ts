@@ -489,6 +489,7 @@ async function nextEventForStream(
       iterator,
       `${streamId} event in stream-filtered iteration`,
     );
+
     if (result.done) {
       throw new Error(`Subscription completed before receiving ${streamId}.`);
     }

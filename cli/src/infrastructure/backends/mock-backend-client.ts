@@ -22,6 +22,7 @@ export class MockBackendClient implements BackendClient {
     const events = this.streams.get(stream) ?? [];
     const from = Number(options.fromRevision ?? 0n);
     const limit = options.limit ?? events.length;
+
     return Promise.resolve(events.slice(from, from + limit));
   }
 
@@ -72,6 +73,7 @@ export class MockBackendClient implements BackendClient {
       }
 
       idleLoops = 0;
+
       for (const event of events) {
         cursor += 1;
         yield event;

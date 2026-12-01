@@ -130,19 +130,23 @@ export class PostgresProtocolService {
       name?: string;
     };
     const metadata = new Metadata();
+
     metadata.set('exception', 'wrong-expected-version');
     metadata.set('stream-name', streamName);
     metadata.set(
       'expected-version',
       expectedRevision === undefined ? '-2' : expectedRevision.toString(),
     );
+
     if (currentRevision !== null) {
       metadata.set('actual-version', currentRevision.toString());
     }
+
     error.name = 'WrongExpectedVersionError';
     error.code = status.UNKNOWN;
     error.details = 'Wrong expected version.';
     error.metadata = metadata;
+
     return error;
   }
 
@@ -202,6 +206,30 @@ export class PostgresProtocolService {
       details: this.createStatusDetails(
         'event_store.client.StreamDeleted',
         details.serializeBinary(),
+      ),
+    };
+  }
+
+  createBatchAppendUnknownStatus(
+    message = 'Append outcome is unknown; the write may have committed.',
+  ): BatchAppendResp['error'] {
+    return {
+      code: Code.UNKNOWN,
+      message,
+      details: this.createStatusDetails(
+        'event_store.client.Unknown',
+        new Uint8Array(),
+      ),
+    };
+  }
+
+  createBatchAppendTimeoutStatus(): BatchAppendResp['error'] {
+    return {
+      code: Code.DEADLINE_EXCEEDED,
+      message: 'Append deadline exceeded before dispatch.',
+      details: this.createStatusDetails(
+        'event_store.client.Timeout',
+        new Uint8Array(),
       ),
     };
   }

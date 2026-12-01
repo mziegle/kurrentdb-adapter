@@ -13,11 +13,13 @@ export function stringifyCliJson(payload: unknown): string {
 export function printOutput(payload: unknown, asJson: boolean): void {
   if (asJson) {
     console.log(stringifyCliJson(payload));
+
     return;
   }
 
   if (typeof payload === 'string') {
     console.log(payload);
+
     return;
   }
 

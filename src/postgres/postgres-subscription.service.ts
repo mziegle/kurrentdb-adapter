@@ -19,6 +19,7 @@ export class PostgresSubscriptionService {
       }
 
       const streamName = notification.payload;
+
       if (!streamName) {
         return;
       }
@@ -83,6 +84,7 @@ export class PostgresSubscriptionService {
         clearInterval(interval);
 
         listeners.delete(finish);
+
         if (listeners.size === 0) {
           this.streamListeners.delete(streamName);
         }
@@ -106,14 +108,17 @@ export class PostgresSubscriptionService {
 
   private bumpStreamVersion(streamName: string): void {
     const nextVersion = this.getStreamVersion(streamName) + 1;
+
     this.streamVersions.set(streamName, nextVersion);
 
     const listeners = this.streamListeners.get(streamName);
+
     if (!listeners) {
       return;
     }
 
     this.streamListeners.delete(streamName);
+
     for (const listener of listeners) {
       listener();
     }

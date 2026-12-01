@@ -70,6 +70,7 @@ export class AdapterStatsService {
     succeeded: () => void;
   } {
     const startedAt = Date.now();
+
     this.operationStats[name].started += 1;
 
     return {
@@ -315,6 +316,7 @@ export class AdapterStatsService {
 
   private async getSnapshot(): Promise<AdapterStatsSnapshot> {
     const now = Date.now();
+
     if (this.cachedSnapshot && this.cachedSnapshot.expiresAt > now) {
       return this.cachedSnapshot.value;
     }
@@ -326,10 +328,12 @@ export class AdapterStatsService {
     this.pendingSnapshot = this.buildSnapshot();
     try {
       const snapshot = await this.pendingSnapshot;
+
       this.cachedSnapshot = {
         expiresAt: now + this.snapshotTtlMs,
         value: snapshot,
       };
+
       return snapshot;
     } finally {
       this.pendingSnapshot = undefined;
@@ -416,6 +420,7 @@ export class AdapterStatsService {
   ): void {
     const durationMs = Date.now() - startedAt;
     const stats = this.operationStats[name];
+
     stats[outcome] += 1;
     stats.totalDurationMs += durationMs;
     stats.lastDurationMs = durationMs;
@@ -423,6 +428,7 @@ export class AdapterStatsService {
 
     if (outcome === 'succeeded') {
       stats.lastSuccessAt = new Date().toISOString();
+
       return;
     }
 
@@ -431,6 +437,7 @@ export class AdapterStatsService {
 
   private getAverageDurationMs(stats: OperationStats): number {
     const completed = stats.succeeded + stats.failed;
+
     return completed === 0 ? 0 : stats.totalDurationMs / completed;
   }
 

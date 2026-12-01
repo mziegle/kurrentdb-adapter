@@ -17,8 +17,121 @@ import {
 import { logHotPath } from './shared/debug-log';
 import { AdapterStatsService } from './operations/adapter-stats.service';
 import { appLogger } from './shared/logger';
+import { parseGrpcReceiveLimit } from './grpc-receive-limit';
+import { EventEmitter } from 'node:events';
+
+const proxySockets = new WeakMap<NetServer, Set<Socket>>();
+const proxyShutdowns = new WeakMap<NetServer, Promise<void>>();
+const proxyErrors = new WeakMap<
+  NetServer,
+  { failed: boolean; shutdown?: () => void }
+>();
+const PROXY_SHUTDOWN_GRACE_MS = 10000;
+
+export function shutdownProbeProxy(
+  server: NetServer,
+  graceMs = PROXY_SHUTDOWN_GRACE_MS,
+): Promise<void> {
+  const existing = proxyShutdowns.get(server);
+
+  if (existing) {
+    return existing;
+  }
+
+  const sockets = proxySockets.get(server);
+
+  if (!sockets) {
+    return Promise.reject(new Error('Not a probe proxy'));
+  }
+
+  let finish!: () => void;
+  const result = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  proxyShutdowns.set(server, result);
+  const timer = setTimeout(() => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+
+    finish();
+  }, graceMs);
+
+  server.close(() => {
+    clearTimeout(timer);
+
+    // A half-closed upstream can outlive its client-side socket.
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+
+    finish();
+  });
+
+  return result;
+}
+
+export function registerProxyShutdown(
+  server: NetServer,
+  app: { close: () => Promise<void> },
+  signals: EventEmitter = process,
+  graceMs = PROXY_SHUTDOWN_GRACE_MS,
+): () => void {
+  let shuttingDown = false;
+  const beginShutdown = () => {
+    if (shuttingDown) {
+      return;
+    }
+
+    shuttingDown = true;
+    void shutdownProbeProxy(server, graceMs)
+      .then(() => app.close())
+      .catch(() => {
+        try {
+          appLogger.error('Application shutdown failed');
+        } catch {
+          /* best effort */
+        }
+        process.exitCode = 1;
+      });
+  };
+  const handler = () => {
+    if (shuttingDown && signals === process) {
+      process.exit(1);
+    }
+
+    beginShutdown();
+  };
+  const errorState = proxyErrors.get(server);
+
+  if (errorState) {
+    errorState.shutdown = beginShutdown;
+
+    if (errorState.failed) {
+      beginShutdown();
+    }
+  }
+
+  signals.on('SIGTERM', handler);
+  signals.on('SIGINT', handler);
+
+  return () => {
+    if (errorState?.shutdown === beginShutdown) {
+      delete errorState.shutdown;
+    }
+
+    signals.off('SIGTERM', handler);
+    signals.off('SIGINT', handler);
+  };
+}
 
 async function bootstrap() {
+  parseProxyMaxConnections(process.env.PROXY_MAX_CONNECTIONS);
+  parseProxyPrefaceTimeout(process.env.PROXY_PREFACE_TIMEOUT_MS);
+  const maxReceiveMessageLength = parseGrpcReceiveLimit(
+    process.env.GRPC_MAX_RECEIVE_MESSAGE_BYTES,
+  );
   const grpcUrl = process.env.GRPC_URL ?? '0.0.0.0:2113';
   const internalGrpcUrl =
     process.env.INTERNAL_GRPC_URL ?? deriveInternalGrpcUrl(grpcUrl);
@@ -29,6 +142,7 @@ async function bootstrap() {
     {
       transport: Transport.GRPC,
       options: {
+        maxReceiveMessageLength,
         url: internalGrpcUrl,
         package: [
           'event_store.client.gossip',
@@ -59,7 +173,10 @@ async function bootstrap() {
 
   const stats = app.get(AdapterStatsService);
   const proxyServer = await startProbeProxy(grpcUrl, internalGrpcUrl, stats);
+
+  registerProxyShutdown(proxyServer, app);
   const proxyAddress = proxyServer.address() as AddressInfo;
+
   appLogger.info(
     {
       event: 'probe_proxy_started',
@@ -93,6 +210,7 @@ function resolveProtoDir(): string {
 
 function deriveInternalGrpcUrl(publicGrpcUrl: string): string {
   const endpoint = parseTcpEndpoint(publicGrpcUrl);
+
   return `127.0.0.1:${endpoint.port + 100}`;
 }
 
@@ -112,164 +230,163 @@ function parseTcpEndpoint(urlOrHostPort: string): {
   };
 }
 
-async function startProbeProxy(
+export async function startProbeProxy(
   publicGrpcUrl: string,
   internalGrpcUrl: string,
   stats: AdapterStatsService,
 ): Promise<NetServer> {
+  const maxConnections = parseProxyMaxConnections(
+    process.env.PROXY_MAX_CONNECTIONS,
+  );
+  const prefaceTimeout = parseProxyPrefaceTimeout(
+    process.env.PROXY_PREFACE_TIMEOUT_MS,
+  );
   const publicEndpoint = parseTcpEndpoint(publicGrpcUrl);
   const internalEndpoint = parseTcpEndpoint(internalGrpcUrl);
+  let connections = 0;
+  const sockets = new Set<Socket>();
+  const track = (socket: Socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  };
 
-  const server = createServer((clientSocket) => {
-    const upstreamSocket = new Socket();
-    const pendingUpstreamWrites: Buffer[] = [];
+  const server = createServer({ allowHalfOpen: true }, (clientSocket) => {
+    track(clientSocket);
+
+    if (connections >= maxConnections) {
+      clientSocket.destroy();
+
+      return;
+    }
+
+    connections++;
+    clientSocket.once('close', () => connections--);
+    const upstreamSocket = new Socket({ allowHalfOpen: true });
+    let routed = false;
     let loggedFirstChunk = false;
-    let upstreamConnected = false;
-    let upstreamConnecting = false;
-    let interceptedHealthCheck = false;
-    let proxyClosed = false;
+    const preface = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
+    let matched = 0;
+    let prefacePossible = true;
+    const deadline =
+      prefaceTimeout === 0
+        ? undefined
+        : setTimeout(() => {
+            clientSocket.destroy();
+            upstreamSocket.destroy();
+          }, prefaceTimeout);
 
-    const connectUpstream = () => {
-      if (
-        upstreamConnected ||
-        upstreamConnecting ||
-        interceptedHealthCheck ||
-        proxyClosed
-      ) {
+    clientSocket.once('close', () => clearTimeout(deadline));
+
+    const destroyBoth = () => {
+      clientSocket.destroy();
+      upstreamSocket.destroy();
+    };
+
+    clientSocket.on('data', (chunk: Buffer) => {
+      if (prefacePossible && matched < preface.length) {
+        for (const byte of chunk) {
+          if (byte !== preface[matched]) {
+            prefacePossible = false;
+            break;
+          }
+
+          if (++matched === preface.length) {
+            clearTimeout(deadline);
+            break;
+          }
+        }
+      }
+
+      if (routed) {
         return;
       }
 
-      upstreamConnecting = true;
-      upstreamSocket.connect(internalEndpoint.port, internalEndpoint.host);
-    };
-
-    const flushPendingUpstreamWrites = () => {
-      if (!upstreamConnected || proxyClosed || upstreamSocket.destroyed) {
-        return;
-      }
-
-      while (pendingUpstreamWrites.length > 0) {
-        const chunk = pendingUpstreamWrites.shift();
-        if (!chunk) {
-          continue;
-        }
-
-        if (!safeWrite(upstreamSocket, chunk)) {
-          pendingUpstreamWrites.unshift(chunk);
-          return;
-        }
-      }
-    };
-
-    const closeProxy = (error?: Error) => {
-      if (proxyClosed) {
-        return;
-      }
-
-      proxyClosed = true;
-
-      if (!clientSocket.destroyed) {
-        if (error) {
-          clientSocket.destroy(error);
-        } else {
-          clientSocket.end();
-        }
-      }
-
-      if (!upstreamSocket.destroyed) {
-        if (error) {
-          upstreamSocket.destroy(error);
-        } else {
-          upstreamSocket.end();
-        }
-      }
-    };
-
-    clientSocket.on('data', (chunk) => {
       if (!loggedFirstChunk) {
         loggedFirstChunk = true;
         logIncomingProbe(clientSocket, chunk);
       }
 
-      if (tryHandleHealthProbe(clientSocket, chunk)) {
-        interceptedHealthCheck = true;
+      if (
+        tryHandleHealthProbe(clientSocket, chunk) ||
+        tryHandleInfoRequest(clientSocket, chunk) ||
+        tryHandleInfoOptionsRequest(clientSocket, chunk) ||
+        tryHandleGossipRequest(clientSocket, chunk) ||
+        tryHandleStatsRequest(clientSocket, chunk, stats) ||
+        tryHandlePingRequest(clientSocket, chunk)
+      ) {
         return;
       }
 
-      if (tryHandleInfoRequest(clientSocket, chunk)) {
-        interceptedHealthCheck = true;
-        return;
-      }
+      routed = true;
+      track(upstreamSocket);
+      // Keep the first chunk in order and stop reading until it is accepted.
+      clientSocket.pause();
+      upstreamSocket.connect(
+        internalEndpoint.port,
+        internalEndpoint.host,
+        () => {
+          if (clientSocket.destroyed || upstreamSocket.destroyed) {
+            destroyBoth();
 
-      if (tryHandleInfoOptionsRequest(clientSocket, chunk)) {
-        interceptedHealthCheck = true;
-        return;
-      }
+            return;
+          }
 
-      if (tryHandleGossipRequest(clientSocket, chunk)) {
-        interceptedHealthCheck = true;
-        return;
-      }
+          upstreamSocket.pipe(clientSocket);
+          const ready = upstreamSocket.write(chunk);
+          const forward = () => {
+            if (!clientSocket.destroyed && !upstreamSocket.destroyed) {
+              clientSocket.pipe(upstreamSocket);
+            }
+          };
 
-      if (tryHandleStatsRequest(clientSocket, chunk, stats)) {
-        interceptedHealthCheck = true;
-        return;
-      }
-
-      if (tryHandlePingRequest(clientSocket, chunk)) {
-        interceptedHealthCheck = true;
-        return;
-      }
-
-      connectUpstream();
-      if (!upstreamConnected) {
-        pendingUpstreamWrites.push(Buffer.from(chunk));
-        return;
-      }
-
-      if (!safeWrite(upstreamSocket, chunk)) {
-        pendingUpstreamWrites.push(Buffer.from(chunk));
-      }
-    });
-
-    upstreamSocket.on('connect', () => {
-      upstreamConnecting = false;
-      upstreamConnected = true;
-      flushPendingUpstreamWrites();
-    });
-
-    upstreamSocket.on('data', (chunk) => {
-      if (!safeWrite(clientSocket, chunk)) {
-        closeProxy();
-      }
+          if (ready) {
+            forward();
+          } else {
+            upstreamSocket.once('drain', forward);
+          }
+        },
+      );
     });
 
     clientSocket.on('end', () => {
-      closeProxy();
+      if (!routed) {
+        clientSocket.end();
+      }
     });
-
-    upstreamSocket.on('end', () => {
-      closeProxy();
-    });
-
     clientSocket.on('close', () => {
-      proxyClosed = true;
+      if (!clientSocket.readableEnded) {
+        upstreamSocket.destroy();
+      }
     });
-
     upstreamSocket.on('close', () => {
-      proxyClosed = true;
+      if (!upstreamSocket.readableEnded) {
+        clientSocket.destroy();
+      }
     });
-
     clientSocket.on('error', (error) => {
       logProbeSocketError('Probe proxy client error', error);
-      closeProxy(error);
+      destroyBoth();
     });
-
     upstreamSocket.on('error', (error) => {
-      upstreamConnecting = false;
       logProbeSocketError('Probe proxy upstream error', error);
-      closeProxy(error);
+      destroyBoth();
     });
+  });
+
+  const errorState: { failed: boolean; shutdown?: () => void } = {
+    failed: false,
+  };
+
+  proxyErrors.set(server, errorState);
+  server.on('error', () => {
+    errorState.failed = true;
+    process.exitCode = 1;
+    try {
+      appLogger.error('Probe proxy server error');
+    } catch {
+      /* best effort */
+    }
+    errorState.shutdown?.();
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -280,21 +397,51 @@ async function startProbeProxy(
     });
   });
 
+  proxySockets.set(server, sockets);
+
   return server;
 }
 
-function safeWrite(socket: Socket, chunk: Buffer | string): boolean {
-  if (socket.destroyed || socket.writableEnded) {
-    return false;
+function parseProxyPrefaceTimeout(value: string | undefined): number {
+  if (value === undefined) {
+    return 10000;
   }
 
-  socket.write(chunk);
-  return true;
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
+    throw new Error('Invalid PROXY_PREFACE_TIMEOUT_MS');
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed > 2147483647) {
+    throw new Error('Invalid PROXY_PREFACE_TIMEOUT_MS');
+  }
+
+  return parsed;
+}
+
+function parseProxyMaxConnections(value: string | undefined): number {
+  if (value === undefined) {
+    return 1024;
+  }
+
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error('Invalid PROXY_MAX_CONNECTIONS');
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed > 100000) {
+    throw new Error('Invalid PROXY_MAX_CONNECTIONS');
+  }
+
+  return parsed;
 }
 
 function logProbeSocketError(message: string, error: Error): void {
   if (isBenignSocketCloseError(error)) {
     appLogger.debug({ err: error }, message);
+
     return;
   }
 
@@ -309,7 +456,7 @@ function isBenignSocketCloseError(error: Error & { code?: string }): boolean {
   );
 }
 
-function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
+export function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
   const remoteAddress = `${clientSocket.remoteAddress ?? 'unknown'}:${clientSocket.remotePort ?? 0}`;
   const requestLine = chunk.toString('utf8').split('\r\n', 1)[0] ?? '';
   const knownHttpPath = getKnownHttpPath(requestLine);
@@ -319,18 +466,21 @@ function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
       summary: `from ${remoteAddress}`,
       trace: {
         remoteAddress,
-        requestLine,
+        bytes: chunk.length,
       },
     });
+
     return;
   }
 
   if (isHttp1RequestLine(requestLine)) {
+    const method = requestLine.split(' ', 1)[0];
+
     appLogger.info(
       {
         event: 'incoming_request',
         requestLabel: 'HTTP unhandled',
-        summary: `${requestLine} from ${remoteAddress}`,
+        summary: `${method} [target omitted] from ${remoteAddress}`,
       },
       'HTTP unhandled request',
     );
@@ -340,24 +490,16 @@ function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
         requestLabel: 'HTTP unhandled',
         trace: {
           remoteAddress,
-          requestLine,
-          rawChunk: {
-            utf8Preview: chunk.subarray(0, 256).toString('utf8'),
-            hexPreview: chunk.subarray(0, 64).toString('hex'),
-          },
+          method,
+          bytes: chunk.length,
         },
       },
       'HTTP unhandled request full details',
     );
+
     return;
   }
 
-  const asciiPreview = chunk
-    .subarray(0, 96)
-    .toString('utf8')
-    .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n');
-  const hexPreview = chunk.subarray(0, 24).toString('hex');
   const protocolGuess = guessProtocol(chunk);
 
   appLogger.info(
@@ -373,8 +515,7 @@ function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
       event: 'probe_request',
       remoteAddress,
       protocolGuess,
-      asciiPreview,
-      hexPreview,
+      bytes: chunk.length,
     },
     'Probe proxy request details',
   );
@@ -447,6 +588,7 @@ function tryHandleHealthProbe(clientSocket: Socket, chunk: Buffer): boolean {
       'text/plain; charset=utf-8',
       '',
     );
+
     return true;
   }
 
@@ -461,6 +603,7 @@ function tryHandleInfoRequest(clientSocket: Socket, chunk: Buffer): boolean {
   }
 
   const body = createInfoResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /info',
@@ -469,6 +612,7 @@ function tryHandleInfoRequest(clientSocket: Socket, chunk: Buffer): boolean {
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -483,6 +627,7 @@ function tryHandleInfoOptionsRequest(
   }
 
   const body = createInfoOptionsResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /info/options',
@@ -491,6 +636,7 @@ function tryHandleInfoOptionsRequest(
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -502,6 +648,7 @@ function tryHandleGossipRequest(clientSocket: Socket, chunk: Buffer): boolean {
   }
 
   const body = createHttpGossipResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /gossip',
@@ -510,6 +657,7 @@ function tryHandleGossipRequest(clientSocket: Socket, chunk: Buffer): boolean {
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -547,6 +695,7 @@ function tryHandleStatsRequest(
         'stats unavailable',
       );
     });
+
   return true;
 }
 
@@ -560,6 +709,7 @@ function tryHandlePingRequest(clientSocket: Socket, chunk: Buffer): boolean {
 
   const acceptHeader = getHeaderValue(requestText, 'accept');
   const response = createPingHttpResponse(acceptHeader);
+
   writeHttpResponse(
     clientSocket,
     'GET /ping',
@@ -568,6 +718,7 @@ function tryHandlePingRequest(clientSocket: Socket, chunk: Buffer): boolean {
     response.contentType,
     response.body,
   );
+
   return true;
 }
 
@@ -580,6 +731,7 @@ function writeHttpResponse(
   body: string,
 ): void {
   const contentLength = Buffer.byteLength(body, 'utf8');
+
   appLogger.debug(
     {
       event: 'http_response',
@@ -607,6 +759,7 @@ function getHeaderValue(
 ): string | undefined {
   const pattern = new RegExp(`^${headerName}:\\s*(.+)$`, 'im');
   const matched = requestText.match(pattern);
+
   return matched?.[1]?.trim();
 }
 

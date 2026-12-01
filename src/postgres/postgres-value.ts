@@ -51,6 +51,7 @@ export function createTimestamp(): Timestamp {
 
 export function toTicksSinceUnixEpoch(value: Date | string): string {
   const date = typeof value === 'string' ? new Date(value) : value;
+
   return String(date.getTime() * 10_000);
 }
 

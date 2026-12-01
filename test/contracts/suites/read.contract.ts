@@ -17,6 +17,7 @@ export function registerReadContractSuite(
       const streamName = context.createStreamName('missing-stream');
 
       let caughtError: unknown;
+
       try {
         await context.readStreamEvents(streamName);
       } catch (error) {

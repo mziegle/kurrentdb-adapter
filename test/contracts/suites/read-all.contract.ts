@@ -149,6 +149,7 @@ export function registerReadAllContractSuite(
         );
 
       const secondPosition = expectPosition(secondAppend.position);
+
       expectPosition(thirdAppend.position);
 
       const slicedEvents = await context.readAllEvents(
@@ -204,6 +205,7 @@ export function registerReadAllContractSuite(
         );
 
       const latestEvent = await context.readAllEvents(BACKWARDS, END, 1);
+
       expect(latestEvent).toEqual([
         expect.objectContaining({
           streamId: secondStreamName,
@@ -425,6 +427,7 @@ async function readAllMatchingEvents(
   });
 
   const received: Array<{ streamId: string; type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;

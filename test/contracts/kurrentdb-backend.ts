@@ -64,6 +64,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
             operationsClient.startScavenge(request, callback);
           },
         );
+
         return mapScavengeResponse(response);
       },
     };
@@ -89,6 +90,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
     await waitForWarmup();
     const connectionString = createContainerConnectionString(container);
     const parsed = new URL(connectionString.replace(/^kurrentdb:/, 'http:'));
+
     client = createClient(connectionString);
     operationsClient = createOperationsClient(
       `${parsed.hostname}:${parsed.port || DEFAULT_KURRENTDB_GRPC_PORT}`,
@@ -110,6 +112,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
       await waitForWarmup();
       const connectionString = createContainerConnectionString(container);
       const parsed = new URL(connectionString.replace(/^kurrentdb:/, 'http:'));
+
       client = createClient(connectionString);
       operationsClient = createOperationsClient(
         `${parsed.hostname}:${parsed.port || DEFAULT_KURRENTDB_GRPC_PORT}`,
@@ -126,6 +129,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
           operationsClient.startScavenge(request, callback);
         },
       );
+
       return mapScavengeResponse(response);
     },
   };

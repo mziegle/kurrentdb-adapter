@@ -24,7 +24,8 @@ import {
   createPersistentListResponse,
   createPersistentReadStream,
 } from '../stub-utils';
-import { Metadata } from '@grpc/grpc-js';
+import { Metadata, status } from '@grpc/grpc-js';
+import { RpcException } from '@nestjs/microservices';
 import {
   extractGrpcMetadata,
   logHotPath,
@@ -35,6 +36,7 @@ import {
 @PersistentSubscriptionsControllerMethods()
 export class PersistentSubscriptionsController implements PersistentSubscriptionsControllerContract {
   create(request: CreateReq, metadata?: Metadata): CreateResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.Create', {
       summary:
         [
@@ -48,10 +50,12 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
   update(request: UpdateReq, metadata?: Metadata): UpdateResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.Update', {
       summary:
         [
@@ -65,10 +69,12 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
   delete(request: DeleteReq, metadata?: Metadata): DeleteResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.Delete', {
       summary:
         [
@@ -82,6 +88,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -89,6 +96,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
     request: Observable<ReadReq>,
     metadata?: Metadata,
   ): Observable<ReadResp> {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.Read', {
       summary: summarizeGrpcMetadata(metadata),
       trace: {
@@ -96,10 +104,12 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request: 'observable-stream',
       },
     });
+
     return createPersistentReadStream();
   }
 
   getInfo(request: GetInfoReq, metadata?: Metadata): GetInfoResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.GetInfo', {
       summary: [
         summarizeGrpcMetadata(metadata),
@@ -112,6 +122,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return createPersistentGetInfoResponse(request);
   }
 
@@ -119,6 +130,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
     request: ReplayParkedReq,
     metadata?: Metadata,
   ): ReplayParkedResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.ReplayParked', {
       summary: summarizeGrpcMetadata(metadata),
       trace: {
@@ -126,10 +138,12 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
   list(request: ListReq, metadata?: Metadata): ListResp {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.List', {
       summary:
         [summarizeGrpcMetadata(metadata), this.summarizeListRequest(request)]
@@ -140,10 +154,12 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return createPersistentListResponse();
   }
 
   restartSubsystem(request: Empty, metadata?: Metadata): Empty {
+    this.rejectMongoStub();
     logHotPath('gRPC PersistentSubscriptions.RestartSubsystem', {
       summary: summarizeGrpcMetadata(metadata),
       trace: {
@@ -151,7 +167,17 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
+  }
+
+  private rejectMongoStub(): void {
+    if (process.env.EVENT_STORE_BACKEND === 'mongodb') {
+      throw new RpcException({
+        code: status.UNIMPLEMENTED,
+        message: 'Persistent subscriptions are unsupported on MongoDB',
+      });
+    }
   }
 
   private summarizeCreateOrUpdateRequest(
@@ -171,6 +197,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
           'utf8',
         )
       : '$all';
+
     return [groupName, `stream=${streamName}`].filter(Boolean).join(' ');
   }
 
@@ -180,6 +207,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
     }
 
     const streamName = request.options?.listForStream?.stream?.streamName;
+
     if (streamName) {
       return `stream=${Buffer.from(streamName).toString('utf8')}`;
     }

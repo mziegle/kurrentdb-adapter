@@ -70,6 +70,7 @@ export async function setupContainerBackend(): Promise<ScavengeCapableBackend> {
     const grpcAddress = `${adapterContainer.getHost()}:${adapterContainer.getMappedPort(
       DEFAULT_GRPC_PORT,
     )}`;
+
     client = createClient(grpcAddress);
     operationsClient = createOperationsClient(grpcAddress);
   }
@@ -110,6 +111,7 @@ export async function setupContainerBackend(): Promise<ScavengeCapableBackend> {
           operationsClient.startScavenge(request, callback);
         },
       );
+
       return mapScavengeResponse(response);
     },
   };

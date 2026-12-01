@@ -81,6 +81,7 @@ export function registerAppendContractSuite(
       });
 
       let caughtError: unknown;
+
       try {
         await context
           .backend()
@@ -141,6 +142,7 @@ export function registerAppendContractSuite(
       });
 
       let caughtError: unknown;
+
       try {
         await context
           .backend()
@@ -171,6 +173,7 @@ export function registerAppendContractSuite(
       const streamName = context.createStreamName('append-stream-exists');
 
       let caughtError: unknown;
+
       try {
         await context
           .backend()

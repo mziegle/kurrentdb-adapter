@@ -29,6 +29,7 @@ import { AdapterStatsService } from '../operations/adapter-stats.service';
 import {
   Metadata,
   ServerReadableStream,
+  ServerUnaryCall,
   ServerWritableStream,
   sendUnaryData,
   status,
@@ -42,6 +43,9 @@ import {
 } from '../shared/debug-log';
 import { appLogger } from '../shared/logger';
 import { BatchAppendSession } from './batch-append-session';
+import { createWriteContext } from './write-context';
+import { GroupDispatchError } from '../mongodb/group-dispatcher';
+import { PostgresProtocolService } from '../postgres/postgres-protocol.service';
 
 @Controller()
 export class StreamsController {
@@ -70,6 +74,7 @@ export class StreamsController {
       },
     });
     const operation = this.stats.startOperation('read');
+
     return new Observable<ReadResp>((subscriber) => {
       let cancelled = false;
       let completed = false;
@@ -103,6 +108,7 @@ export class StreamsController {
           }
 
           const responses = await this.eventStore.read(request);
+
           appLogger.debug(
             {
               event: 'grpc_response',
@@ -112,6 +118,7 @@ export class StreamsController {
             },
             'gRPC Streams.Read resolved',
           );
+
           for (const response of responses) {
             subscriber.next(response);
           }
@@ -121,6 +128,7 @@ export class StreamsController {
           subscriber.complete();
         } catch (error: unknown) {
           operation.failed();
+
           if (!cancelled) {
             subscriber.error(new RpcException(this.mapServiceError(error)));
           }
@@ -131,6 +139,7 @@ export class StreamsController {
         if (cancelled && !completed) {
           operation.failed();
         }
+
         cancelled = true;
         call?.off('cancelled', cancelHandler);
       };
@@ -139,6 +148,7 @@ export class StreamsController {
 
   private summarizeReadRequest(request: ReadReq): string {
     const options = request.options;
+
     if (!options) {
       return 'options=missing';
     }
@@ -155,10 +165,12 @@ export class StreamsController {
       const mode = options.subscription ? 'subscription' : 'count';
       const count =
         options.count !== undefined ? ` count=${String(options.count)}` : '';
+
       return `$all ${mode} ${boundary}${count}`;
     }
 
     const streamName = request.options?.stream?.streamIdentifier?.streamName;
+
     if (streamName) {
       return `stream=${Buffer.from(streamName).toString('utf8')}`;
     }
@@ -183,6 +195,7 @@ export class StreamsController {
           recordedEvent?.streamRevision !== undefined
             ? String(recordedEvent.streamRevision)
             : 'unknown';
+
         return `event:${streamName}@${streamRevision}`;
       }
 
@@ -204,6 +217,7 @@ export class StreamsController {
               response.streamNotFound.streamIdentifier.streamName,
             ).toString('utf8')
           : 'unknown';
+
         return `streamNotFound:${streamName}`;
       }
 
@@ -233,6 +247,7 @@ export class StreamsController {
       },
     });
     const operation = this.stats.startOperation('append');
+    const writeContext = createWriteContext(call, undefined, false);
     let completed = false;
     const messages: AppendReq[] = [];
 
@@ -245,7 +260,7 @@ export class StreamsController {
 
     call.on('end', () => {
       this.eventStore
-        .append(messages)
+        .append(messages, writeContext.context)
         .then((response) => {
           completed = true;
           operation.succeeded();
@@ -255,7 +270,8 @@ export class StreamsController {
           completed = true;
           operation.failed();
           callback(this.mapServiceError(error), null);
-        });
+        })
+        .finally(writeContext.dispose);
     });
 
     call.on('error', (error) => {
@@ -263,7 +279,9 @@ export class StreamsController {
         completed = true;
         operation.failed();
       }
+
       callback(error, null);
+      writeContext.dispose();
     });
   }
 
@@ -271,6 +289,7 @@ export class StreamsController {
   delete(
     request: DeleteReq,
     metadata?: Metadata,
+    call?: ServerUnaryCall<DeleteReq, DeleteResp>,
   ): Promise<DeleteResp> | Observable<DeleteResp> | DeleteResp {
     logHotPath('gRPC Streams.Delete', {
       summary: summarizeGrpcMetadata(metadata),
@@ -280,14 +299,23 @@ export class StreamsController {
       },
     });
     const operation = this.stats.startOperation('delete');
+    const writeContext = call ? createWriteContext(call) : undefined;
+
     return (async () => {
       try {
-        const response = await this.eventStore.delete(request);
+        const response = await this.eventStore.delete(
+          request,
+          writeContext?.context,
+        );
+
         operation.succeeded();
+
         return response;
       } catch (error: unknown) {
         operation.failed();
         throw new RpcException(this.mapServiceError(error));
+      } finally {
+        writeContext?.dispose();
       }
     })();
   }
@@ -296,6 +324,7 @@ export class StreamsController {
   tombstone(
     request: TombstoneReq,
     metadata?: Metadata,
+    call?: ServerUnaryCall<TombstoneReq, TombstoneResp>,
   ): Promise<TombstoneResp> | Observable<TombstoneResp> | TombstoneResp {
     logHotPath('gRPC Streams.Tombstone', {
       summary: summarizeGrpcMetadata(metadata),
@@ -305,14 +334,23 @@ export class StreamsController {
       },
     });
     const operation = this.stats.startOperation('tombstone');
+    const writeContext = call ? createWriteContext(call) : undefined;
+
     return (async () => {
       try {
-        const response = await this.eventStore.tombstone(request);
+        const response = await this.eventStore.tombstone(
+          request,
+          writeContext?.context,
+        );
+
         operation.succeeded();
+
         return response;
       } catch (error: unknown) {
         operation.failed();
         throw new RpcException(this.mapServiceError(error));
+      } finally {
+        writeContext?.dispose();
       }
     })();
   }
@@ -327,8 +365,14 @@ export class StreamsController {
     });
     const session = new BatchAppendSession(
       call,
-      (requestGroup, enqueueResponse) =>
-        this.handleBatchAppendGroup(call, requestGroup, enqueueResponse),
+      (requestGroup, enqueueResponse, startedAt, retainUntil) =>
+        this.handleBatchAppendGroup(
+          call,
+          requestGroup,
+          enqueueResponse,
+          startedAt,
+          retainUntil,
+        ),
       (correlationId) => this.getBatchAppendCorrelationKey(correlationId),
       (error) => this.mapServiceError(error),
     );
@@ -342,6 +386,9 @@ export class StreamsController {
     call.on('end', () => {
       session.onEnd();
     });
+    call.on('cancelled', () => {
+      session.onClose();
+    });
     call.on('close', () => {
       session.onClose();
     });
@@ -354,12 +401,45 @@ export class StreamsController {
     call: ServerDuplexStream<BatchAppendReq, BatchAppendResp>,
     requestGroup: BatchAppendReq[],
     enqueueResponse: (response: BatchAppendResp) => Promise<void>,
+    startedAt: number,
+    retainUntil: (completion: Promise<void>) => void,
   ): Promise<void> {
     const operation = this.stats.startOperation('batchAppend');
+    const options = requestGroup.find((request) => request.options)?.options;
+    // protobufjs preserves underscores before digits in this legacy field.
+    const absoluteDeadline =
+      options?.deadline21100 ??
+      (
+        options as typeof options & {
+          deadline_21_10_0?: NonNullable<typeof options>['deadline21100'];
+        }
+      )?.deadline_21_10_0;
+    const time = absoluteDeadline ?? options?.deadline;
+    const groupDeadline = time
+      ? (absoluteDeadline ? 0 : startedAt) +
+        Number(time.seconds) * 1000 +
+        // Floor before adding the epoch: floating-point rounding at epoch scale
+        // could otherwise extend a sub-millisecond deadline.
+        Math.floor(Number(time.nanos ?? 0) / 1_000_000)
+      : undefined;
+    const writeContext = createWriteContext(call, groupDeadline);
+
+    writeContext.context.retainUntil = retainUntil;
     try {
-      const response = await this.eventStore.batchAppend(requestGroup);
+      let response: BatchAppendResp;
+
+      try {
+        response = await this.eventStore.batchAppend(
+          requestGroup,
+          writeContext.context,
+        );
+      } finally {
+        writeContext.dispose();
+      }
+
       if (call.destroyed) {
         operation.succeeded();
+
         return;
       }
 
@@ -367,6 +447,62 @@ export class StreamsController {
       operation.succeeded();
     } catch (error: unknown) {
       operation.failed();
+      const correlationId = requestGroup[0]?.correlationId;
+      const streamIdentifier = options?.streamIdentifier;
+
+      if (
+        error instanceof GroupDispatchError &&
+        correlationId &&
+        streamIdentifier?.streamName
+      ) {
+        // The client recognizes Timeout and Unknown, but has no correlated
+        // capacity/cancellation error. Never label a sealed outcome as timeout:
+        // it can still commit after its caller's deadline.
+        await enqueueResponse({
+          correlationId,
+          streamIdentifier,
+          streamPosition: options?.streamPosition,
+          noStream: options?.noStream,
+          any: options?.any,
+          streamExists: options?.streamExists,
+          error:
+            error.code === 'cancelled' &&
+            writeContext.context.deadline !== undefined &&
+            Date.now() >= writeContext.context.deadline
+              ? new PostgresProtocolService().createBatchAppendTimeoutStatus()
+              : new PostgresProtocolService().createBatchAppendUnknownStatus(
+                  error.code === 'capacity' || error.code === 'closed'
+                    ? 'Append was not dispatched.'
+                    : undefined,
+                ),
+        });
+
+        return;
+      }
+
+      if (
+        error instanceof StreamDeletedServiceError &&
+        correlationId &&
+        streamIdentifier?.streamName &&
+        Buffer.from(streamIdentifier.streamName).toString('utf8') ===
+          error.streamName
+      ) {
+        await enqueueResponse({
+          correlationId,
+          streamIdentifier,
+          streamPosition: options?.streamPosition,
+          noStream: options?.noStream,
+          any: options?.any,
+          streamExists: options?.streamExists,
+          error:
+            new PostgresProtocolService().createBatchAppendStreamDeletedStatus(
+              streamIdentifier.streamName,
+            ),
+        });
+
+        return;
+      }
+
       if (!call.destroyed) {
         call.destroy(this.mapServiceError(error));
       }
@@ -376,20 +512,95 @@ export class StreamsController {
   private getBatchAppendCorrelationKey(
     correlationId: BatchAppendReq['correlationId'],
   ): string {
-    if (correlationId?.string) {
-      return correlationId.string;
+    const invalid = () => new Error('Invalid batch append correlation id.');
+
+    if (
+      !correlationId ||
+      (correlationId.string !== undefined) ===
+        (correlationId.structured !== undefined)
+    ) {
+      throw invalid();
     }
 
-    if (correlationId?.structured) {
-      return `${correlationId.structured.mostSignificantBits}:${correlationId.structured.leastSignificantBits}`;
+    if (correlationId.string !== undefined) {
+      if (
+        typeof correlationId.string !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          correlationId.string,
+        )
+      ) {
+        throw invalid();
+      }
+
+      return correlationId.string.replace(/-/g, '').toLowerCase();
     }
 
-    throw new Error('Batch append request must include a correlation id.');
+    const structured = correlationId.structured;
+
+    if (!structured || typeof structured !== 'object') {
+      throw invalid();
+    }
+
+    const bits = (value: unknown): string => {
+      let n: bigint;
+
+      if (value === undefined) {
+        n = 0n; // Omitted proto3 scalar defaults to zero.
+      } else if (typeof value === 'number' && Number.isSafeInteger(value)) {
+        n = BigInt(value);
+      } else if (typeof value === 'bigint') {
+        n = value;
+      } else if (
+        typeof value === 'string' &&
+        /^-?\d+$/.test(value) &&
+        value.length <= 20
+      ) {
+        n = BigInt(value);
+      } else if (
+        value &&
+        typeof value === 'object' &&
+        'low' in value &&
+        'high' in value &&
+        'unsigned' in value
+      ) {
+        const { low, high, unsigned } = value;
+
+        if (
+          typeof low !== 'number' ||
+          typeof high !== 'number' ||
+          !Number.isInteger(low) ||
+          !Number.isInteger(high) ||
+          low < -2147483648 ||
+          low > 2147483647 ||
+          high < -2147483648 ||
+          high > 2147483647 ||
+          typeof unsigned !== 'boolean'
+        ) {
+          throw invalid();
+        }
+
+        n = (BigInt(high >>> 0) << 32n) | BigInt(low >>> 0);
+      } else {
+        throw invalid();
+      }
+
+      if (n < -(1n << 63n) || n >= 1n << 64n) {
+        throw invalid();
+      }
+
+      return BigInt.asUintN(64, n).toString(16).padStart(16, '0');
+    };
+
+    return (
+      bits(structured.mostSignificantBits) +
+      bits(structured.leastSignificantBits)
+    );
   }
 
   private mapServiceError(error: unknown): Error {
     if (error instanceof StreamDeletedServiceError) {
       const metadata = new Metadata();
+
       metadata.set('exception', 'stream-deleted');
       metadata.set('stream-name', error.streamName);
 

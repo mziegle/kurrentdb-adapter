@@ -73,6 +73,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 
 function parseOption(positionals: string[], optionName: string): string | undefined {
   const optionIndex = positionals.findIndex((value) => value === optionName);
+
   if (optionIndex === -1) {
     return undefined;
   }
@@ -144,6 +145,7 @@ function validateOptions(
 
   for (let index = 0; index < positionals.length; index += 1) {
     const value = positionals[index];
+
     if (!value.startsWith('-')) {
       continue;
     }
@@ -154,12 +156,14 @@ function validateOptions(
 
     if (allowedOptions.has(value)) {
       const next = positionals[index + 1];
+
       if (!next || next.startsWith('-')) {
         throw new CliError(
           `Option ${value} requires a value for '${commandKey}'.`,
           2,
         );
       }
+
       index += 1;
       continue;
     }
@@ -279,6 +283,7 @@ function resolveHelpCommand(positionals: string[]): CommandKey | undefined {
   }
 
   const command = [group, action].filter(Boolean).join(' ') as CommandKey;
+
   if (isCommandKey(command)) {
     return command;
   }
@@ -344,6 +349,7 @@ async function readCliVersion(): Promise<string> {
       await access(candidate);
       const content = await readFile(candidate, 'utf8');
       const parsed = JSON.parse(content) as { version?: string };
+
       if (parsed.version) {
         return parsed.version;
       }
@@ -364,6 +370,7 @@ function getPackageJsonCandidates(): string[] {
   }
 
   const scriptDir = dirname(resolve(argvPath));
+
   return [
     resolve(scriptDir, '..', 'package.json'),
     resolve(scriptDir, 'package.json'),
@@ -378,21 +385,25 @@ export async function runProgram(argv: string[]): Promise<void> {
 
   if (parsed.version) {
     console.log(await readCliVersion());
+
     return;
   }
 
   if (parsed.help) {
     printHelp(helpCommand);
+
     return;
   }
 
   if (group === 'help') {
     printHelp(resolveHelpCommand(parsed.positionals.slice(1)));
+
     return;
   }
 
   if (!group) {
     printHelp();
+
     return;
   }
 
@@ -409,6 +420,7 @@ export async function runProgram(argv: string[]): Promise<void> {
     }
 
     const chunks: Buffer[] = [];
+
     for await (const chunk of process.stdin) {
       if (Buffer.isBuffer(chunk)) {
         chunks.push(chunk);
@@ -417,15 +429,19 @@ export async function runProgram(argv: string[]): Promise<void> {
 
       chunks.push(Buffer.from(String(chunk)));
     }
+
     stdinCache = Buffer.concat(chunks).toString('utf8').trim();
+
     return stdinCache;
   };
 
   if (group === 'ping') {
     validateOptions(parsed.positionals.slice(1), 'ping', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       printOutput(await backend.ping(), parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -477,6 +493,7 @@ export async function runProgram(argv: string[]): Promise<void> {
         ? false
         : undefined,
     });
+
     return;
   }
 
@@ -486,6 +503,7 @@ export async function runProgram(argv: string[]): Promise<void> {
       parseBenchmarkOutputPath(parsed.positionals.slice(2)),
       parseBenchmarkMode(parsed.positionals),
     );
+
     return;
   }
 
@@ -497,12 +515,15 @@ export async function runProgram(argv: string[]): Promise<void> {
       ['--json'],
     );
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       const events = await backend.readStream(target, {
         fromRevision: parseOptionalBigInt(parseOption(parsed.positionals, '--from')),
         limit: parseLimit(parseOption(parsed.positionals, '--limit')),
       });
+
       printOutput(events, parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -517,6 +538,7 @@ export async function runProgram(argv: string[]): Promise<void> {
       ['--json'],
     );
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       const metadataValue = parseOption(parsed.positionals, '--metadata');
       const result = await backend.appendToStream(
@@ -537,6 +559,7 @@ export async function runProgram(argv: string[]): Promise<void> {
       );
 
       printOutput(result, parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -551,6 +574,7 @@ export async function runProgram(argv: string[]): Promise<void> {
       ['--json'],
     );
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       for await (const event of backend.subscribeToStream(
         target,
@@ -558,6 +582,7 @@ export async function runProgram(argv: string[]): Promise<void> {
       )) {
         printOutput(event, parsed.json);
       }
+
       return;
     } finally {
       await backend.dispose();
@@ -567,8 +592,10 @@ export async function runProgram(argv: string[]): Promise<void> {
   if (group === 'test' && action === 'append') {
     validateOptions(parsed.positionals.slice(2), 'test append', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       printOutput(await runAppendTest(backend), parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -578,8 +605,10 @@ export async function runProgram(argv: string[]): Promise<void> {
   if (group === 'test' && action === 'read') {
     validateOptions(parsed.positionals.slice(2), 'test read', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       printOutput(await runReadTest(backend), parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -589,8 +618,10 @@ export async function runProgram(argv: string[]): Promise<void> {
   if (group === 'test' && action === 'subscribe') {
     validateOptions(parsed.positionals.slice(2), 'test subscribe', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
+
     try {
       printOutput(await runSubscribeTest(backend), parsed.json);
+
       return;
     } finally {
       await backend.dispose();
@@ -605,6 +636,7 @@ export async function runProgram(argv: string[]): Promise<void> {
 
     try {
       printOutput(await runCompareTest(reference, adapter, stream), parsed.json);
+
       return;
     } finally {
       await reference.dispose();
@@ -615,6 +647,7 @@ export async function runProgram(argv: string[]): Promise<void> {
   if (group === 'config' && action === 'show') {
     validateOptions(parsed.positionals.slice(2), 'config show', [], ['--json']);
     printOutput(await inspectConfig(), parsed.json);
+
     return;
   }
 
@@ -622,7 +655,9 @@ export async function runProgram(argv: string[]): Promise<void> {
     validateOptions(parsed.positionals.slice(1), 'tui', ['--stream']);
     const stream = requireOption(parsed.positionals, '--stream');
     const backend = await createBackendClient(config, config.defaultBackend);
+
     await runTui(backend, stream);
+
     return;
   }
 

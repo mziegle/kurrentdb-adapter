@@ -44,6 +44,7 @@ function getOperationsClientConstructor(): ProtoGrpcType['event_store']['client'
 
 export function createOperationsClient(grpcAddress: string): OperationsClient {
   const Client = getOperationsClientConstructor();
+
   return new Client(grpcAddress, credentials.createInsecure());
 }
 
@@ -65,11 +66,13 @@ export function unaryCall<TResponse>(
     invoke((error, response) => {
       if (error) {
         reject(error);
+
         return;
       }
 
       if (response === undefined) {
         reject(new Error('Expected unary gRPC response.'));
+
         return;
       }
 

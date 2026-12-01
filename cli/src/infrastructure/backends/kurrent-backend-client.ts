@@ -79,11 +79,14 @@ export class KurrentBackendClient implements BackendClient {
         fromPosition: START,
         maxCount: 1,
       })[Symbol.asyncIterator]();
+
       await iterator.next();
       const latencyMs = Date.now() - started;
+
       return { ok: true, latencyMs };
     } catch (error) {
       const latencyMs = Date.now() - started;
+
       return {
         ok: false,
         latencyMs,
@@ -100,8 +103,10 @@ export class KurrentBackendClient implements BackendClient {
     });
 
     const results: EventData[] = [];
+
     for await (const resolved of events) {
       const mapped = mapResolvedEvent(resolved as never);
+
       if (mapped) {
         results.push(mapped);
       }
@@ -141,6 +146,7 @@ export class KurrentBackendClient implements BackendClient {
 
     for await (const resolved of subscription) {
       const mapped = mapResolvedEvent(resolved as never);
+
       if (mapped) {
         yield mapped;
       }
