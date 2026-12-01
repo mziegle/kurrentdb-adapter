@@ -25,20 +25,31 @@ export async function startLeader(
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => {});
     let input = '';
+
     socket.on('data', (chunk: Buffer) => {
       input += chunk.toString('utf8');
+
       if (input.length > 1024) {
         socket.destroy();
+
         return;
       }
+
       const end = input.indexOf('\n');
-      if (end < 0) return;
+
+      if (end < 0) {
+        return;
+      }
+
       socket.removeAllListeners('data');
       const name = input.slice(0, end);
+
       if (!name) {
         socket.end('rejected\n');
+
         return;
       }
+
       const task = admission
         .run(async () => {
           active++;
@@ -67,24 +78,32 @@ export async function startLeader(
             );
           },
         );
+
       pending.add(task);
       void task.then(() => pending.delete(task));
     });
   });
+
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
-  if (!address || typeof address === 'string')
+
+  if (!address || typeof address === 'string') {
     throw new Error('missing address');
+  }
+
   return {
     port: address.port,
     maxActive: () => peak,
     close: async () => {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
-        for (const socket of sockets) socket.destroy();
+
+        for (const socket of sockets) {
+          socket.destroy();
+        }
       });
       await Promise.all(pending);
     },
@@ -102,11 +121,15 @@ export function submit(
     let response = '';
     const socket = createConnection({ port, host: '127.0.0.1' });
     const finish = (result: Outcome) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       socket.destroy();
       resolve(result);
     };
+
     socket.setTimeout(timeout, () =>
       finish(connected ? 'unknown' : 'rejected'),
     );
@@ -116,8 +139,10 @@ export function submit(
     });
     socket.on('data', (data: Buffer) => {
       response += data.toString('utf8');
+
       if (response.includes('\n')) {
         const value = response.split('\n')[0];
+
         finish(
           value === 'committed' || value === 'rejected' ? value : 'unknown',
         );

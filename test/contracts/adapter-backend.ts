@@ -98,6 +98,7 @@ export async function setupAdapterBackend(): Promise<AdapterBackend> {
           operationsClient.startScavenge(request, callback);
         },
       );
+
       return mapScavengeResponse(response);
     },
   };

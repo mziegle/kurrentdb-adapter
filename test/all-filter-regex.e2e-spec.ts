@@ -18,6 +18,7 @@ describe.each([
   ['MongoDB adapter', setupMongoDBBackend],
 ] as const)('%s $all regex filters without prefixes', (_name, setup) => {
   let backend: ScavengeCapableBackend;
+
   beforeAll(async () => {
     backend = await setup();
   }, 120_000);
@@ -32,15 +33,23 @@ describe.each([
     count: number,
   ): Promise<string[]> {
     const seen: string[] = [];
+
     try {
       for await (const { event } of subscription) {
-        if (!event) continue;
+        if (!event) {
+          continue;
+        }
+
         seen.push(`${event.streamId}:${event.type}`);
-        if (seen.length === count) break;
+
+        if (seen.length === count) {
+          break;
+        }
       }
     } finally {
       await subscription.unsubscribe();
     }
+
     return seen;
   }
 
@@ -48,6 +57,7 @@ describe.each([
     const client = backend.getClient();
     const id = randomUUID();
     const wanted = `regex-wanted-${id}`;
+
     await client.appendToStream(
       `regex-other-${id}`,
       jsonEvent({ type: 'ignored', data: {} }),
@@ -60,6 +70,7 @@ describe.each([
       fromPosition: START,
       filter: streamNameFilter({ regex: `^regex-wanted-${id}$` }),
     });
+
     expect(await collect(subscription, 2)).toEqual([
       `${wanted}:first`,
       `${wanted}:second`,
@@ -70,6 +81,7 @@ describe.each([
     const client = backend.getClient();
     const id = randomUUID();
     const stream = `regex-type-${id}`;
+
     await client.appendToStream(stream, [
       jsonEvent({ type: 'noise', data: {} }),
       jsonEvent({ type: `Wanted-${id}-a`, data: {} }),
@@ -79,6 +91,7 @@ describe.each([
       fromPosition: START,
       filter: eventTypeFilter({ regex: `^Wanted-${id}-` }),
     });
+
     expect(await collect(subscription, 2)).toEqual([
       `${stream}:Wanted-${id}-a`,
       `${stream}:Wanted-${id}-b`,
@@ -89,18 +102,23 @@ describe.each([
     const client = backend.getClient();
     const id = randomUUID();
     const stream = `regex-read-${id}`;
+
     await client.appendToStream(stream, [
       jsonEvent({ type: 'read-a', data: {} }),
       jsonEvent({ type: 'read-b', data: {} }),
     ]);
     const types: string[] = [];
+
     for await (const { event } of client.readAll({
       fromPosition: START,
       maxCount: 1000,
       filter: streamNameFilter({ regex: `^${stream}$` }),
     })) {
-      if (event) types.push(event.type);
+      if (event) {
+        types.push(event.type);
+      }
     }
+
     expect(types).toEqual(['read-a', 'read-b']);
   }, 30_000);
 });

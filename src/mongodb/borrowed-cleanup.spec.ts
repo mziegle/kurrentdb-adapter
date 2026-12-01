@@ -17,6 +17,7 @@ test('shutdown during borrowed cleanup returns unknown, not the committed result
     commitTransaction: () => Promise.resolve(),
     endSession: () => {
       entered();
+
       return gate;
     },
   } as unknown as ClientSession;
@@ -27,6 +28,7 @@ test('shutdown during borrowed cleanup returns unknown, not the committed result
     (v) => v,
     (finalize, ownership) => {
       const batch = finalize()!;
+
       return runMongoGroup(
         client,
         batch,
@@ -38,6 +40,7 @@ test('shutdown during borrowed cleanup returns unknown, not the committed result
   );
   const result = dispatcher.enqueue('a', 1, 1);
   const rejected = expect(result).rejects.toMatchObject({ code: 'unknown' });
+
   try {
     await ready;
     await dispatcher.shutdown(0);
@@ -64,6 +67,7 @@ test.each(['failure', 'hung'] as const)(
       abortTransaction: () => Promise.resolve(),
       endSession: () => {
         entered();
+
         return mode === 'failure' ? Promise.reject(new Error('cleanup')) : gate;
       },
     } as unknown as ClientSession;
@@ -79,10 +83,13 @@ test.each(['failure', 'hung'] as const)(
       async (finalize, ownership) => {
         const release = await admission.acquire(1);
         const batch = finalize();
+
         if (!batch) {
           release();
+
           return;
         }
+
         const outcome = await runMongoGroup(
           client,
           batch,
@@ -90,15 +97,21 @@ test.each(['failure', 'hung'] as const)(
           { maxAttempts: 1, maxCommitAttempts: 1 },
           ownership(),
         );
-        if (outcome.cleanup === 'complete') release();
+
+        if (outcome.cleanup === 'complete') {
+          release();
+        }
+
         return outcome;
       },
     );
+
     try {
       const result = dispatcher.enqueue('a', 1, 1);
       const rejected = expect(result).rejects.toMatchObject({
         code: 'unknown',
       });
+
       await ready;
       const controller = new AbortController();
       let acquired = false;
@@ -111,6 +124,7 @@ test.each(['failure', 'hung'] as const)(
           },
           () => undefined,
         );
+
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(acquired).toBe(false);
       await dispatcher.shutdown(0);

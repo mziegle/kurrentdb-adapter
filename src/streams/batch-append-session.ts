@@ -59,26 +59,37 @@ export class BatchAppendSession {
     }
 
     let correlationKey: string;
+
     try {
       correlationKey = this.getCorrelationKey(message.correlationId);
     } catch (error) {
       this.onClose();
       this.call.destroy(this.mapServiceError(error));
+
       return;
     }
-    if (this.tombstones.has(correlationKey)) return;
+
+    if (this.tombstones.has(correlationKey)) {
+      return;
+    }
+
     if (this.activeKeys.has(correlationKey)) {
       this.failCapacity();
+
       return;
     }
 
     const events = message.proposedMessages?.length ?? 0;
+
     if (events > MAX_SESSION_EVENTS - this.retainedEvents) {
       this.rejectCapacity(message);
+
       return;
     }
+
     let bytes: number;
     const found = new Set<ArrayBufferLike>();
+
     try {
       bytes = requestSize(
         message,
@@ -88,20 +99,27 @@ export class BatchAppendSession {
       );
     } catch {
       this.rejectCapacity(message);
+
       return;
     }
+
     if (!this.pendingMessages.has(correlationKey)) {
       if (this.pendingMessages.size + this.activeWrites >= 64) {
         this.rejectCapacity(message);
+
         return;
       }
+
       this.groupStartedAt.set(correlationKey, Date.now());
       const timer = setTimeout(() => this.failCapacity(), 30_000);
+
       timer.unref();
       this.groupTimers.set(correlationKey, timer);
     }
+
     const processFound = new Set<ArrayBufferLike>();
     let processCharge: number;
+
     try {
       processCharge = requestSize(
         message,
@@ -114,19 +132,30 @@ export class BatchAppendSession {
       );
     } catch {
       this.rejectCapacity(message);
+
       return;
     }
     const processGroup =
       this.processGroupBackings.get(correlationKey) ??
       new Set<ArrayBufferLike>();
+
     processBytes += processCharge;
+
     for (const backing of processFound) {
-      if (processGroup.has(backing)) continue;
+      if (processGroup.has(backing)) {
+        continue;
+      }
+
       processGroup.add(backing);
       const count = processBackings.get(backing) ?? 0;
+
       processBackings.set(backing, count + 1);
-      if (count === 0) processCharge -= backing.byteLength;
+
+      if (count === 0) {
+        processCharge -= backing.byteLength;
+      }
     }
+
     this.processGroupBackings.set(correlationKey, processGroup);
     this.processGroupBytes.set(
       correlationKey,
@@ -135,14 +164,24 @@ export class BatchAppendSession {
     const requestGroup = this.pendingMessages.get(correlationKey) ?? [];
     const groupBackings =
       this.groupBackings.get(correlationKey) ?? new Set<ArrayBufferLike>();
+
     this.retainedBytes += bytes;
+
     for (const backing of found) {
-      if (groupBackings.has(backing)) continue;
+      if (groupBackings.has(backing)) {
+        continue;
+      }
+
       groupBackings.add(backing);
       const count = this.retainedBackings.get(backing) ?? 0;
+
       this.retainedBackings.set(backing, count + 1);
-      if (count === 0) bytes -= backing.byteLength;
+
+      if (count === 0) {
+        bytes -= backing.byteLength;
+      }
     }
+
     this.groupBackings.set(correlationKey, groupBackings);
     this.retainedEvents += events;
     this.groupBytes.set(
@@ -165,15 +204,19 @@ export class BatchAppendSession {
     this.groupTimers.delete(correlationKey);
     const retainedGroupBytes = this.groupBytes.get(correlationKey)!;
     const retainedGroupBackings = this.groupBackings.get(correlationKey)!;
+
     this.groupBackings.delete(correlationKey);
     const retainedGroupEvents = this.groupEvents.get(correlationKey)!;
+
     this.groupBytes.delete(correlationKey);
     this.groupEvents.delete(correlationKey);
     const startedAt = this.groupStartedAt.get(correlationKey)!;
+
     this.groupStartedAt.delete(correlationKey);
     const retainedProcessBytes = this.processGroupBytes.get(correlationKey)!;
     const retainedProcessBackings =
       this.processGroupBackings.get(correlationKey)!;
+
     this.processGroupBytes.delete(correlationKey);
     this.processGroupBackings.delete(correlationKey);
     this.activeWrites += 1;
@@ -181,7 +224,10 @@ export class BatchAppendSession {
 
     let owners = 1;
     const release = () => {
-      if (--owners !== 0) return;
+      if (--owners !== 0) {
+        return;
+      }
+
       this.retainedBytes -= retainedGroupBytes;
       this.releaseBackings(retainedGroupBackings);
       this.releaseProcess(retainedProcessBytes, retainedProcessBackings);
@@ -195,6 +241,7 @@ export class BatchAppendSession {
       void completion.then(release, () => undefined);
     };
     let handling: Promise<void>;
+
     try {
       handling = this.handleGroup(
         requestGroup,
@@ -206,6 +253,7 @@ export class BatchAppendSession {
       release();
       this.onClose();
       this.call.destroy(this.mapServiceError(error));
+
       return;
     }
     void handling
@@ -230,35 +278,55 @@ export class BatchAppendSession {
     processBytes -= this.tombstoneBytes;
     this.tombstoneBytes = 0;
     this.tombstones.clear();
+
     for (const entry of this.rejectionEntries) {
-      if (!entry.writing) this.releaseRejection(entry);
+      if (!entry.writing) {
+        this.releaseRejection(entry);
+      }
     }
   }
 
   private clearPending(): void {
-    for (const timer of this.groupTimers.values()) clearTimeout(timer);
+    for (const timer of this.groupTimers.values()) {
+      clearTimeout(timer);
+    }
+
     this.groupTimers.clear();
+
     for (const [key, bytes] of this.processGroupBytes) {
       this.releaseProcess(bytes, this.processGroupBackings.get(key)!);
     }
+
     this.processGroupBytes.clear();
     this.processGroupBackings.clear();
     this.pendingMessages.clear();
     this.groupStartedAt.clear();
-    for (const bytes of this.groupBytes.values()) this.retainedBytes -= bytes;
+
+    for (const bytes of this.groupBytes.values()) {
+      this.retainedBytes -= bytes;
+    }
+
     this.groupBytes.clear();
-    for (const backings of this.groupBackings.values())
+
+    for (const backings of this.groupBackings.values()) {
       this.releaseBackings(backings);
+    }
+
     this.groupBackings.clear();
-    for (const events of this.groupEvents.values())
+
+    for (const events of this.groupEvents.values()) {
       this.retainedEvents -= events;
+    }
+
     this.groupEvents.clear();
   }
 
   private releaseProcess(bytes: number, backings: Set<ArrayBufferLike>): void {
     processBytes -= bytes;
+
     for (const backing of backings) {
       const count = processBackings.get(backing)!;
+
       if (count === 1) {
         processBackings.delete(backing);
         processBytes -= backing.byteLength;
@@ -271,6 +339,7 @@ export class BatchAppendSession {
   private releaseBackings(backings: Set<ArrayBufferLike>): void {
     for (const backing of backings) {
       const count = this.retainedBackings.get(backing)!;
+
       if (count === 1) {
         this.retainedBackings.delete(backing);
         this.retainedBytes -= backing.byteLength;
@@ -291,13 +360,17 @@ export class BatchAppendSession {
       this.tombstones.size >= MAX_TOMBSTONES
     ) {
       this.failCapacity();
+
       return;
     }
+
     let key: string;
+
     try {
       key = this.getCorrelationKey(message.correlationId);
     } catch {
       this.failCapacity();
+
       return;
     }
     const options =
@@ -305,6 +378,7 @@ export class BatchAppendSession {
       message.options;
     const name = options?.streamIdentifier?.streamName;
     const id = message.correlationId;
+
     // Bound the independently queued response; do not retain a decoded pooled
     // backing or the rejected payload while waiting for transport backpressure.
     if (
@@ -314,8 +388,10 @@ export class BatchAppendSession {
       name.byteLength > 4096
     ) {
       this.failCapacity();
+
       return;
     }
+
     const response: BatchAppendResp = {
       correlationId: {
         string: id.string,
@@ -333,26 +409,39 @@ export class BatchAppendSession {
         'Append was not dispatched.',
       ),
     };
+
     clearTimeout(this.groupTimers.get(key));
     this.groupTimers.delete(key);
     this.groupStartedAt.delete(key);
     this.pendingMessages.delete(key);
     const bytes = this.groupBytes.get(key);
-    if (bytes !== undefined) this.retainedBytes -= bytes;
+
+    if (bytes !== undefined) {
+      this.retainedBytes -= bytes;
+    }
+
     this.groupBytes.delete(key);
     const backings = this.groupBackings.get(key);
-    if (backings) this.releaseBackings(backings);
+
+    if (backings) {
+      this.releaseBackings(backings);
+    }
+
     this.groupBackings.delete(key);
     this.retainedEvents -= this.groupEvents.get(key) ?? 0;
     this.groupEvents.delete(key);
     const groupProcessBytes = this.processGroupBytes.get(key);
     const groupProcessBackings = this.processGroupBackings.get(key);
-    if (groupProcessBytes !== undefined && groupProcessBackings)
+
+    if (groupProcessBytes !== undefined && groupProcessBackings) {
       this.releaseProcess(groupProcessBytes, groupProcessBackings);
+    }
+
     this.processGroupBytes.delete(key);
     this.processGroupBackings.delete(key);
     let responseBytes: number;
     let keyBytes: number;
+
     try {
       keyBytes = requestSize({ key }, MAX_PROCESS_BYTES - processBytes);
       responseBytes = requestSize(
@@ -362,6 +451,7 @@ export class BatchAppendSession {
       );
     } catch {
       this.failCapacity();
+
       return;
     }
     processBytes += keyBytes + responseBytes;
@@ -373,6 +463,7 @@ export class BatchAppendSession {
       bytes: responseBytes,
       writing: false,
     };
+
     this.rejectionEntries.add(entry);
     this.enqueueRejection(entry);
   }
@@ -382,7 +473,10 @@ export class BatchAppendSession {
     bytes: number;
     writing: boolean;
   }): void {
-    if (!this.rejectionEntries.delete(entry)) return;
+    if (!this.rejectionEntries.delete(entry)) {
+      return;
+    }
+
     entry.response = undefined;
     processBytes -= entry.bytes;
     this.pendingRejections--;
@@ -396,7 +490,10 @@ export class BatchAppendSession {
   }): void {
     this.responseChain = this.responseChain
       .then(async () => {
-        if (!entry.response || this.isClosed()) return;
+        if (!entry.response || this.isClosed()) {
+          return;
+        }
+
         entry.writing = true;
         await this.writeResponse(entry.response);
       })
@@ -466,6 +563,7 @@ export class BatchAppendSession {
       this.call.write(response, (error) => {
         if (error) {
           reject(error instanceof Error ? error : new Error(String(error)));
+
           return;
         }
 

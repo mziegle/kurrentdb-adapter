@@ -3,9 +3,13 @@ import { GroupDispatcher } from './group-dispatcher';
 
 const commit = (batch: Batch<string, string>) => {
   const attempt = batch.beginAttempt();
-  for (const member of batch.members)
+
+  for (const member of batch.members) {
     batch.stage(attempt, member, member.value);
+  }
+
   batch.commit(attempt);
+
   return Promise.resolve();
 };
 
@@ -21,6 +25,7 @@ test('waits for the time window and separates duplicate stream keys', async () =
     );
     const a = dispatcher.enqueue('a', 1, 1);
     const b = dispatcher.enqueue('a', 1, 1);
+
     jest.advanceTimersByTime(19);
     expect(runner).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
@@ -48,6 +53,7 @@ test('cancels queued requests and removes their timers and listeners', async () 
       runner,
     );
     const result = dispatcher.enqueue('a', 1, 1, { signal: controller.signal });
+
     controller.abort();
     await expect(result).rejects.toMatchObject({ code: 'cancelled' });
     expect(remove).toHaveBeenCalled();
@@ -71,8 +77,10 @@ test('shutdown times out an in-flight group with unknown outcome', async () => {
     );
     const result = dispatcher.enqueue('a', 1, 1);
     const rejected = expect(result).rejects.toMatchObject({ code: 'unknown' });
+
     await Promise.resolve();
     const shutdown = dispatcher.shutdown(5);
+
     jest.advanceTimersByTime(5);
     await shutdown;
     await rejected;
@@ -88,6 +96,7 @@ test('shutdown times out an in-flight group with unknown outcome', async () => {
 test('rejects waiting requests if a completed runner retains group capacity', async () => {
   const runner = jest.fn((batch: Batch<string, string>) => {
     batch.retain();
+
     return commit(batch);
   });
   const dispatcher = new GroupDispatcher(
@@ -105,6 +114,7 @@ test('rejects waiting requests if a completed runner retains group capacity', as
   const a = dispatcher.enqueue('a', 1, 1);
   const b = dispatcher.enqueue('a', 1, 1);
   const rejected = expect(b).rejects.toMatchObject({ code: 'capacity' });
+
   await expect(a).resolves.toBe('a');
   await rejected;
   await dispatcher.shutdown(0);
@@ -117,6 +127,7 @@ test('an invalid shutdown timeout does not close or strand the dispatcher', asyn
     (value: string) => value,
     commit,
   );
+
   expect(() => dispatcher.shutdown(-1)).toThrow('invalid shutdown timeout');
   await expect(dispatcher.enqueue('a', 1, 1)).resolves.toBe('a');
   await dispatcher.shutdown(0);
@@ -125,9 +136,13 @@ test('an invalid shutdown timeout does not close or strand the dispatcher', asyn
 test('dispatches immediately at the event size limit', async () => {
   const runner = jest.fn((batch: Batch<string, string>) => {
     const attempt = batch.beginAttempt();
-    for (const member of batch.members)
+
+    for (const member of batch.members) {
       batch.stage(attempt, member, member.value);
+    }
+
     batch.commit(attempt);
+
     return Promise.resolve();
   });
   const dispatcher = new GroupDispatcher<string, string>(
@@ -137,6 +152,7 @@ test('dispatches immediately at the event size limit', async () => {
     runner,
   );
   const request = dispatcher.enqueue('a', 2, 1);
+
   await Promise.resolve();
   expect(runner).toHaveBeenCalledTimes(1);
   await expect(request).resolves.toBe('a');
@@ -148,9 +164,13 @@ test('coalesces concurrent distinct streams and drains on shutdown', async () =>
   try {
     const runner = jest.fn((batch: Batch<string, string>) => {
       const attempt = batch.beginAttempt();
-      for (const member of batch.members)
+
+      for (const member of batch.members) {
         batch.stage(attempt, member, member.value.toUpperCase());
+      }
+
       batch.commit(attempt);
+
       return Promise.resolve();
     });
     const dispatcher = new GroupDispatcher<string, string>(
@@ -161,6 +181,7 @@ test('coalesces concurrent distinct streams and drains on shutdown', async () =>
     );
     const a = dispatcher.enqueue('a', 1, 1);
     const b = dispatcher.enqueue('b', 1, 1);
+
     await expect(Promise.all([a, b])).resolves.toEqual(['A', 'B']);
     expect(runner).toHaveBeenCalledTimes(1);
     expect(runner.mock.calls[0][0].members).toHaveLength(2);
@@ -192,6 +213,7 @@ test('post-seal cancellation settles only that caller unknown while the runner c
   const a = dispatcher.enqueue('a', 1, 1, { signal: controller.signal });
   const b = dispatcher.enqueue('b', 1, 1);
   const aResult = expect(a).rejects.toMatchObject({ code: 'unknown' });
+
   await Promise.resolve();
   controller.abort();
   await aResult;
@@ -224,6 +246,7 @@ test('deadline bounds a sealed caller even while transaction cleanup hangs', asy
     };
     const result = dispatcher.enqueue('a', 1, 1, options);
     const rejected = expect(result).rejects.toMatchObject({ code: 'unknown' });
+
     await Promise.resolve();
     jest.advanceTimersByTime(20);
     await rejected;
@@ -231,6 +254,7 @@ test('deadline bounds a sealed caller even while transaction cleanup hangs', asy
       code: 'capacity',
     });
     const shutdown = dispatcher.shutdown(5);
+
     jest.advanceTimersByTime(5);
     await shutdown;
   } finally {
@@ -250,8 +274,10 @@ test('an expired queued deadline is removed before a size-triggered seal', async
     );
     const a = dispatcher.enqueue('a', 1, 1, { deadline: Date.now() + 10 });
     const rejected = expect(a).rejects.toMatchObject({ code: 'cancelled' });
+
     jest.setSystemTime(Date.now() + 11);
     const b = dispatcher.enqueue('b', 1, 1);
+
     jest.advanceTimersByTime(100);
     await rejected;
     await expect(b).resolves.toBe('b');
@@ -282,6 +308,7 @@ test('a deadline elapsed before runner settlement wins even if its timer is dela
     );
     const result = dispatcher.enqueue('a', 1, 1, { deadline: Date.now() + 10 });
     const rejected = expect(result).rejects.toMatchObject({ code: 'unknown' });
+
     await Promise.resolve();
     jest.setSystemTime(Date.now() + 11);
     release();

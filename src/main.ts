@@ -33,24 +33,42 @@ export function shutdownProbeProxy(
   graceMs = PROXY_SHUTDOWN_GRACE_MS,
 ): Promise<void> {
   const existing = proxyShutdowns.get(server);
-  if (existing) return existing;
+
+  if (existing) {
+    return existing;
+  }
+
   const sockets = proxySockets.get(server);
-  if (!sockets) return Promise.reject(new Error('Not a probe proxy'));
+
+  if (!sockets) {
+    return Promise.reject(new Error('Not a probe proxy'));
+  }
+
   let finish!: () => void;
   const result = new Promise<void>((resolve) => {
     finish = resolve;
   });
+
   proxyShutdowns.set(server, result);
   const timer = setTimeout(() => {
-    for (const socket of sockets) socket.destroy();
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+
     finish();
   }, graceMs);
+
   server.close(() => {
     clearTimeout(timer);
+
     // A half-closed upstream can outlive its client-side socket.
-    for (const socket of sockets) socket.destroy();
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+
     finish();
   });
+
   return result;
 }
 
@@ -62,7 +80,10 @@ export function registerProxyShutdown(
 ): () => void {
   let shuttingDown = false;
   const beginShutdown = () => {
-    if (shuttingDown) return;
+    if (shuttingDown) {
+      return;
+    }
+
     shuttingDown = true;
     void shutdownProbeProxy(server, graceMs)
       .then(() => app.close())
@@ -76,18 +97,30 @@ export function registerProxyShutdown(
       });
   };
   const handler = () => {
-    if (shuttingDown && signals === process) process.exit(1);
+    if (shuttingDown && signals === process) {
+      process.exit(1);
+    }
+
     beginShutdown();
   };
   const errorState = proxyErrors.get(server);
+
   if (errorState) {
     errorState.shutdown = beginShutdown;
-    if (errorState.failed) beginShutdown();
+
+    if (errorState.failed) {
+      beginShutdown();
+    }
   }
+
   signals.on('SIGTERM', handler);
   signals.on('SIGINT', handler);
+
   return () => {
-    if (errorState?.shutdown === beginShutdown) delete errorState.shutdown;
+    if (errorState?.shutdown === beginShutdown) {
+      delete errorState.shutdown;
+    }
+
     signals.off('SIGTERM', handler);
     signals.off('SIGINT', handler);
   };
@@ -140,8 +173,10 @@ async function bootstrap() {
 
   const stats = app.get(AdapterStatsService);
   const proxyServer = await startProbeProxy(grpcUrl, internalGrpcUrl, stats);
+
   registerProxyShutdown(proxyServer, app);
   const proxyAddress = proxyServer.address() as AddressInfo;
+
   appLogger.info(
     {
       event: 'probe_proxy_started',
@@ -175,6 +210,7 @@ function resolveProtoDir(): string {
 
 function deriveInternalGrpcUrl(publicGrpcUrl: string): string {
   const endpoint = parseTcpEndpoint(publicGrpcUrl);
+
   return `127.0.0.1:${endpoint.port + 100}`;
 }
 
@@ -216,10 +252,13 @@ export async function startProbeProxy(
 
   const server = createServer({ allowHalfOpen: true }, (clientSocket) => {
     track(clientSocket);
+
     if (connections >= maxConnections) {
       clientSocket.destroy();
+
       return;
     }
+
     connections++;
     clientSocket.once('close', () => connections--);
     const upstreamSocket = new Socket({ allowHalfOpen: true });
@@ -235,6 +274,7 @@ export async function startProbeProxy(
             clientSocket.destroy();
             upstreamSocket.destroy();
           }, prefaceTimeout);
+
     clientSocket.once('close', () => clearTimeout(deadline));
 
     const destroyBoth = () => {
@@ -249,13 +289,18 @@ export async function startProbeProxy(
             prefacePossible = false;
             break;
           }
+
           if (++matched === preface.length) {
             clearTimeout(deadline);
             break;
           }
         }
       }
-      if (routed) return;
+
+      if (routed) {
+        return;
+      }
+
       if (!loggedFirstChunk) {
         loggedFirstChunk = true;
         logIncomingProbe(clientSocket, chunk);
@@ -282,8 +327,10 @@ export async function startProbeProxy(
         () => {
           if (clientSocket.destroyed || upstreamSocket.destroyed) {
             destroyBoth();
+
             return;
           }
+
           upstreamSocket.pipe(clientSocket);
           const ready = upstreamSocket.write(chunk);
           const forward = () => {
@@ -291,20 +338,30 @@ export async function startProbeProxy(
               clientSocket.pipe(upstreamSocket);
             }
           };
-          if (ready) forward();
-          else upstreamSocket.once('drain', forward);
+
+          if (ready) {
+            forward();
+          } else {
+            upstreamSocket.once('drain', forward);
+          }
         },
       );
     });
 
     clientSocket.on('end', () => {
-      if (!routed) clientSocket.end();
+      if (!routed) {
+        clientSocket.end();
+      }
     });
     clientSocket.on('close', () => {
-      if (!clientSocket.readableEnded) upstreamSocket.destroy();
+      if (!clientSocket.readableEnded) {
+        upstreamSocket.destroy();
+      }
     });
     upstreamSocket.on('close', () => {
-      if (!upstreamSocket.readableEnded) clientSocket.destroy();
+      if (!upstreamSocket.readableEnded) {
+        clientSocket.destroy();
+      }
     });
     clientSocket.on('error', (error) => {
       logProbeSocketError('Probe proxy client error', error);
@@ -319,6 +376,7 @@ export async function startProbeProxy(
   const errorState: { failed: boolean; shutdown?: () => void } = {
     failed: false,
   };
+
   proxyErrors.set(server, errorState);
   server.on('error', () => {
     errorState.failed = true;
@@ -340,33 +398,50 @@ export async function startProbeProxy(
   });
 
   proxySockets.set(server, sockets);
+
   return server;
 }
 
 function parseProxyPrefaceTimeout(value: string | undefined): number {
-  if (value === undefined) return 10000;
-  if (!/^(0|[1-9][0-9]*)$/.test(value))
+  if (value === undefined) {
+    return 10000;
+  }
+
+  if (!/^(0|[1-9][0-9]*)$/.test(value)) {
     throw new Error('Invalid PROXY_PREFACE_TIMEOUT_MS');
+  }
+
   const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed > 2147483647)
+
+  if (!Number.isSafeInteger(parsed) || parsed > 2147483647) {
     throw new Error('Invalid PROXY_PREFACE_TIMEOUT_MS');
+  }
+
   return parsed;
 }
 
 function parseProxyMaxConnections(value: string | undefined): number {
-  if (value === undefined) return 1024;
-  if (!/^[1-9][0-9]*$/.test(value))
+  if (value === undefined) {
+    return 1024;
+  }
+
+  if (!/^[1-9][0-9]*$/.test(value)) {
     throw new Error('Invalid PROXY_MAX_CONNECTIONS');
+  }
+
   const parsed = Number(value);
+
   if (!Number.isSafeInteger(parsed) || parsed > 100000) {
     throw new Error('Invalid PROXY_MAX_CONNECTIONS');
   }
+
   return parsed;
 }
 
 function logProbeSocketError(message: string, error: Error): void {
   if (isBenignSocketCloseError(error)) {
     appLogger.debug({ err: error }, message);
+
     return;
   }
 
@@ -394,11 +469,13 @@ export function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
         bytes: chunk.length,
       },
     });
+
     return;
   }
 
   if (isHttp1RequestLine(requestLine)) {
     const method = requestLine.split(' ', 1)[0];
+
     appLogger.info(
       {
         event: 'incoming_request',
@@ -419,6 +496,7 @@ export function logIncomingProbe(clientSocket: Socket, chunk: Buffer): void {
       },
       'HTTP unhandled request full details',
     );
+
     return;
   }
 
@@ -510,6 +588,7 @@ function tryHandleHealthProbe(clientSocket: Socket, chunk: Buffer): boolean {
       'text/plain; charset=utf-8',
       '',
     );
+
     return true;
   }
 
@@ -524,6 +603,7 @@ function tryHandleInfoRequest(clientSocket: Socket, chunk: Buffer): boolean {
   }
 
   const body = createInfoResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /info',
@@ -532,6 +612,7 @@ function tryHandleInfoRequest(clientSocket: Socket, chunk: Buffer): boolean {
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -546,6 +627,7 @@ function tryHandleInfoOptionsRequest(
   }
 
   const body = createInfoOptionsResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /info/options',
@@ -554,6 +636,7 @@ function tryHandleInfoOptionsRequest(
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -565,6 +648,7 @@ function tryHandleGossipRequest(clientSocket: Socket, chunk: Buffer): boolean {
   }
 
   const body = createHttpGossipResponseBody();
+
   writeHttpResponse(
     clientSocket,
     'GET /gossip',
@@ -573,6 +657,7 @@ function tryHandleGossipRequest(clientSocket: Socket, chunk: Buffer): boolean {
     'application/json; charset=utf-8',
     body,
   );
+
   return true;
 }
 
@@ -610,6 +695,7 @@ function tryHandleStatsRequest(
         'stats unavailable',
       );
     });
+
   return true;
 }
 
@@ -623,6 +709,7 @@ function tryHandlePingRequest(clientSocket: Socket, chunk: Buffer): boolean {
 
   const acceptHeader = getHeaderValue(requestText, 'accept');
   const response = createPingHttpResponse(acceptHeader);
+
   writeHttpResponse(
     clientSocket,
     'GET /ping',
@@ -631,6 +718,7 @@ function tryHandlePingRequest(clientSocket: Socket, chunk: Buffer): boolean {
     response.contentType,
     response.body,
   );
+
   return true;
 }
 
@@ -643,6 +731,7 @@ function writeHttpResponse(
   body: string,
 ): void {
   const contentLength = Buffer.byteLength(body, 'utf8');
+
   appLogger.debug(
     {
       event: 'http_response',
@@ -670,6 +759,7 @@ function getHeaderValue(
 ): string | undefined {
   const pattern = new RegExp(`^${headerName}:\\s*(.+)$`, 'im');
   const matched = requestText.match(pattern);
+
   return matched?.[1]?.trim();
 }
 

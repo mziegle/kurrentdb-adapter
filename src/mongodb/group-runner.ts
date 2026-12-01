@@ -10,6 +10,7 @@ export function isDefinitiveGroupAbort(
 ): boolean {
   void _error;
   void _batch;
+
   return false;
 }
 
@@ -60,25 +61,33 @@ export async function runMongoGroup<T, R>(
   let needsAbort = false;
   let cleanupComplete = false;
   let cleanupOk = true;
+
   try {
     await executeGroup(
       batch,
       async (work) => {
         try {
           for (const value of [limits.maxAttempts, limits.maxCommitAttempts]) {
-            if (!Number.isSafeInteger(value) || value < 1)
+            if (!Number.isSafeInteger(value) || value < 1) {
               throw new Error('invalid retry limit');
+            }
           }
+
           session = client.startSession();
+
           // The driver suppresses abort command failures, and public monitoring
           // events are forgeable. Until trusted acknowledgement is available,
           // never replay work, regardless of maxAttempts.
-          if (batch.settled) throw new Error('batch settled');
+          if (batch.settled) {
+            throw new Error('batch settled');
+          }
+
           session.startTransaction({
             writeConcern: { w: 'majority', j: true },
           });
           try {
             await work();
+
             if (batch.settled) {
               needsAbort = true;
               throw new Error('batch settled');
@@ -87,23 +96,30 @@ export async function runMongoGroup<T, R>(
             needsAbort = true;
             throw new GroupTransactionError('aborted', error);
           }
+
           for (let commit = 0; commit < limits.maxCommitAttempts; commit++) {
             try {
               await session.commitTransaction();
+
               return;
             } catch (error) {
               if (
                 error instanceof MongoError &&
                 error.hasErrorLabel('UnknownTransactionCommitResult') &&
                 commit + 1 < limits.maxCommitAttempts
-              )
+              ) {
                 continue;
+              }
+
               // Once commit is attempted, even an unlabelled error is uncertain.
               throw new GroupTransactionError('unknown', error);
             }
           }
         } catch (error) {
-          if (error instanceof GroupTransactionError) throw error;
+          if (error instanceof GroupTransactionError) {
+            throw error;
+          }
+
           throw new GroupTransactionError('aborted', error);
         }
       },
@@ -119,25 +135,36 @@ export async function runMongoGroup<T, R>(
               await session.abortTransaction();
             }
           } catch {
-            if (ownership) cleanupOk = false;
+            if (ownership) {
+              cleanupOk = false;
+            }
+
             reportCleanupFailure('abort');
           }
         }
+
         try {
           await session?.endSession();
           cleanupComplete = cleanupOk;
+
           return cleanupOk;
         } catch {
           reportCleanupFailure('session');
+
           return false;
         }
       },
       ownership,
     );
   } catch (error) {
-    if (!ownership) throw error;
+    if (!ownership) {
+      throw error;
+    }
+
     return { cleanup: cleanupComplete ? 'complete' : 'unconfirmed', error };
   }
-  if (ownership)
+
+  if (ownership) {
     return { cleanup: cleanupComplete ? 'complete' : 'unconfirmed' };
+  }
 }

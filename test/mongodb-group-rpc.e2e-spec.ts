@@ -40,6 +40,7 @@ describe('test-only Mongo group RPC bridge', () => {
   let backend: MongoEventStoreService;
   const observedOutcomes: string[] = [];
   const previous = { ...process.env };
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
@@ -52,8 +53,13 @@ describe('test-only Mongo group RPC bridge', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_URI = uri;
     process.env.MONGODB_DATABASE = 'group_rpc';
@@ -62,10 +68,12 @@ describe('test-only Mongo group RPC bridge', () => {
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
+
     backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
     const original = backend.append.bind(
       backend,
     ) as MongoEventStoreService['append'];
+
     dispatcher = new GroupDispatcher<Request, Result>(
       { maxRequests: 2, maxEvents: 2, maxBytes: 1024 * 1024 },
       100,
@@ -101,6 +109,7 @@ describe('test-only Mongo group RPC bridge', () => {
         const stream =
           options?.streamIdentifier?.streamName &&
           Buffer.from(options.streamIdentifier.streamName).toString('utf8');
+
         if (
           !options ||
           !stream ||
@@ -110,18 +119,25 @@ describe('test-only Mongo group RPC bridge', () => {
           options.noStream !== undefined ||
           options.streamExists !== undefined ||
           events.length !== 1
-        )
+        ) {
           return original(messages, context);
+        }
+
         const result = await dispatcher.enqueue(
           { stream, options, events },
           1,
           Buffer.byteLength(JSON.stringify(messages)),
           context,
         );
-        if (result.kind === 'error') throw result.error;
+
+        if (result.kind === 'error') {
+          throw result.error;
+        }
+
         return result.value;
       });
     const port = await getFreePort();
+
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -143,9 +159,11 @@ describe('test-only Mongo group RPC bridge', () => {
       imports: [AppModule],
     }).compile();
     const backend2 = fixture2.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
+
     mongo2 = backend2['infrastructure'].getClient();
     Object.assign(mongo2.options, { monitorCommands: true });
     const port2 = await getFreePort();
+
     app2 = fixture2.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -190,28 +208,39 @@ describe('test-only Mongo group RPC bridge', () => {
         !observed &&
         event.commandName === 'findAndModify' &&
         event.command.findAndModify === 'counters'
-      )
+      ) {
         observed = {
           requestId: event.requestId,
           lsid: event.command.lsid,
           txnNumber: event.command.txnNumber,
         };
+      }
     };
     const finished = (event: { requestId: number }) => {
-      if (event.requestId === observed?.requestId) replied = true;
+      if (event.requestId === observed?.requestId) {
+        replied = true;
+      }
     };
     const failed = (event: { requestId: number; failure: Error }) => {
-      if (event.failure instanceof MongoServerError) finished(event);
+      if (event.failure instanceof MongoServerError) {
+        finished(event);
+      }
     };
+
     source.on('commandStarted', started);
     source.on('commandSucceeded', finished);
     source.on('commandFailed', failed);
+
     return {
       async reachedServer() {
         const until = Date.now() + 10000;
+
         while (Date.now() < until) {
           if (observed) {
-            if (replied) return;
+            if (replied) {
+              return;
+            }
+
             const operations = await mongo
               .db('admin')
               .aggregate<{ command: { lsid: unknown; txnNumber: unknown } }>([
@@ -219,6 +248,7 @@ describe('test-only Mongo group RPC bridge', () => {
                 { $match: { 'command.findAndModify': 'counters' } },
               ])
               .toArray();
+
             if (
               operations.some(
                 (operation) =>
@@ -227,11 +257,14 @@ describe('test-only Mongo group RPC bridge', () => {
                   BSON.EJSON.stringify(operation.command?.txnNumber) ===
                     BSON.EJSON.stringify(observed?.txnNumber),
               )
-            )
+            ) {
               return;
+            }
           }
+
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
+
         throw new Error('competing counter command did not reach MongoDB');
       },
       close() {
@@ -256,6 +289,7 @@ describe('test-only Mongo group RPC bridge', () => {
           entered();
           await gate;
         }
+
         await original.call(this);
       });
     const competing = counterCommandGate(mongo);
@@ -264,13 +298,16 @@ describe('test-only Mongo group RPC bridge', () => {
       commandName: string;
       command: Record<string, unknown>;
     }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     };
+
     mongo2.on('commandStarted', listener);
     mongo.on('commandStarted', listener);
     try {
       const deletion = client2.tombstoneStream('race-first');
+
       await atCommit;
       const writes = Promise.allSettled([
         client.appendToStream(
@@ -284,6 +321,7 @@ describe('test-only Mongo group RPC bridge', () => {
           { streamState: ANY, deadline: 3000 },
         ),
       ]);
+
       await competing.reachedServer();
       release();
       const deleted = await deletion;
@@ -294,10 +332,16 @@ describe('test-only Mongo group RPC bridge', () => {
           timeout = setTimeout(() => resolve(null), 5000);
         }),
       ]).finally(() => clearTimeout(timeout));
+
       expect(outcomes).not.toBeNull();
-      if (!outcomes) throw new Error('competing appends did not settle');
+
+      if (!outcomes) {
+        throw new Error('competing appends did not settle');
+      }
+
       expect(outcomes[0].status).toBe('rejected');
-      if (outcomes[0].status === 'rejected')
+
+      if (outcomes[0].status === 'rejected') {
         expect(
           [UnknownError, StreamDeletedError].some(
             (type) =>
@@ -305,8 +349,12 @@ describe('test-only Mongo group RPC bridge', () => {
               outcomes[0].reason instanceof type,
           ),
         ).toBe(true);
-      for (const command of commits)
+      }
+
+      for (const command of commits) {
         expect(command.writeConcern).toMatchObject({ w: 'majority', j: true });
+      }
+
       expect(commits.length).toBeGreaterThan(0);
       commit.mockRestore();
       const after = await client2.appendToStream(
@@ -314,8 +362,10 @@ describe('test-only Mongo group RPC bridge', () => {
         jsonEvent({ type: 'after', data: {} }),
         { streamState: ANY },
       );
+
       expect(after.success).toBe(true);
       expect(after.position!.commit).toBeGreaterThan(deleted.position!.commit);
+
       if (outcomes[1].status === 'fulfilled') {
         expect(outcomes[1].value.position!.commit).toBeGreaterThan(
           deleted.position!.commit,
@@ -324,14 +374,24 @@ describe('test-only Mongo group RPC bridge', () => {
           outcomes[1].value.position!.commit,
         );
         const types: string[] = [];
-        for await (const { event } of client2.readStream('race-first-peer'))
-          if (event) types.push(event.type);
+
+        for await (const { event } of client2.readStream('race-first-peer')) {
+          if (event) {
+            types.push(event.type);
+          }
+        }
+
         expect(types).toEqual(['peer']);
       }
+
       const firstTypes: string[] = [];
-      for await (const { event } of client2.readAll())
-        if (event && ['forbidden', 'peer'].includes(event.type))
+
+      for await (const { event } of client2.readAll()) {
+        if (event && ['forbidden', 'peer'].includes(event.type)) {
           firstTypes.push(event.type);
+        }
+      }
+
       expect(firstTypes).toEqual(
         outcomes[1].status === 'fulfilled' ? ['peer'] : [],
       );
@@ -370,6 +430,7 @@ describe('test-only Mongo group RPC bridge', () => {
           entered();
           await gate;
         }
+
         await original.call(this);
       });
     const competing = counterCommandGate(mongo2);
@@ -378,9 +439,11 @@ describe('test-only Mongo group RPC bridge', () => {
       commandName: string;
       command: Record<string, unknown>;
     }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     };
+
     mongo.on('commandStarted', listener);
     mongo2.on('commandStarted', listener);
     const reversed: number[] = [];
@@ -397,16 +460,19 @@ describe('test-only Mongo group RPC bridge', () => {
         event.commandName === 'update' &&
         event.command.update === 'counters' &&
         event.command.updates?.[0]?.u?.$inc?.value === -1
-      )
+      ) {
         reversed.push(event.requestId);
+      }
     };
     const reversalSucceeded = (event: { requestId: number }) =>
       successful.add(event.requestId);
+
     mongo.on('commandStarted', reversalStarted);
     mongo.on('commandSucceeded', reversalSucceeded);
     let queued!: () => void;
     const firstQueued = new Promise<void>((resolve) => (queued = resolve));
     const enqueue = jest.spyOn(dispatcher, 'enqueue');
+
     try {
       // Enqueue the deleted stream first so its reservation is reversed before
       // the healthy member reserves its position in the same transaction.
@@ -420,9 +486,11 @@ describe('test-only Mongo group RPC bridge', () => {
           enqueue.mock.calls.some(
             ([value]) => value.stream === 'race-reversed-deleted',
           )
-        )
+        ) {
           queued();
+        }
       }, 1);
+
       try {
         await firstQueued;
       } finally {
@@ -433,6 +501,7 @@ describe('test-only Mongo group RPC bridge', () => {
         jsonEvent({ type: 'live', data: {} }),
         { streamState: ANY },
       );
+
       await atCommit;
       expect(reversed).toHaveLength(1);
       expect(successful.has(reversed[0])).toBe(true);
@@ -440,6 +509,7 @@ describe('test-only Mongo group RPC bridge', () => {
         enqueue.mock.calls.slice(0, 2).map(([value]) => value.stream),
       ).toEqual(['race-reversed-deleted', 'race-reversed-live']);
       const deletion = client2.tombstoneStream('race-reversed-live');
+
       await competing.reachedServer();
       release();
       const [rejected, written, deleted] = await Promise.all([
@@ -450,6 +520,7 @@ describe('test-only Mongo group RPC bridge', () => {
         second,
         deletion,
       ]);
+
       expect(rejected).toBeInstanceOf(StreamDeletedError);
       expect(written.success).toBe(true);
       expect(deleted.position!.commit).toBe(written.position!.commit + 1n);
@@ -459,10 +530,14 @@ describe('test-only Mongo group RPC bridge', () => {
         jsonEvent({ type: 'after', data: {} }),
         { streamState: ANY },
       );
+
       expect(after.position!.commit).toBe(deleted.position!.commit + 1n);
       expect(commits.length).toBeGreaterThanOrEqual(2);
-      for (const command of commits)
+
+      for (const command of commits) {
         expect(command.writeConcern).toMatchObject({ w: 'majority', j: true });
+      }
+
       await expect(
         client2.appendToStream(
           'race-reversed-live',
@@ -471,8 +546,13 @@ describe('test-only Mongo group RPC bridge', () => {
         ),
       ).rejects.toBeInstanceOf(StreamDeletedError);
       const all: string[] = [];
-      for await (const { event } of client2.readAll())
-        if (event?.type === 'live') all.push(event.type);
+
+      for await (const { event } of client2.readAll()) {
+        if (event?.type === 'live') {
+          all.push(event.type);
+        }
+      }
+
       expect(all).toEqual(['live']);
     } finally {
       release();
@@ -489,9 +569,11 @@ describe('test-only Mongo group RPC bridge', () => {
     const tombstone = await client.tombstoneStream('rpc-deleted');
     const commits: string[] = [];
     const listener = (event: { commandName: string }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.commandName);
+      }
     };
+
     mongo.on('commandStarted', listener);
     try {
       let markQueued!: () => void;
@@ -503,8 +585,11 @@ describe('test-only Mongo group RPC bridge', () => {
         { streamState: ANY },
       );
       const poll = setInterval(() => {
-        if (enqueue.mock.calls.length) markQueued();
+        if (enqueue.mock.calls.length) {
+          markQueued();
+        }
       }, 1);
+
       await queued;
       clearInterval(poll);
       enqueue.mockRestore();
@@ -516,26 +601,39 @@ describe('test-only Mongo group RPC bridge', () => {
           { streamState: ANY },
         ),
       ]);
+
       expect(deleted.status).toBe('rejected');
-      if (deleted.status !== 'rejected') throw new Error('expected deletion');
+
+      if (deleted.status !== 'rejected') {
+        throw new Error('expected deletion');
+      }
+
       expect(deleted.reason).toBeInstanceOf(StreamDeletedError);
       expect(healthy).toMatchObject({
         status: 'fulfilled',
         value: { success: true },
       });
       expect(commits).toHaveLength(1);
+
       if (
         healthy.status !== 'fulfilled' ||
         !healthy.value.position ||
         !tombstone.position
-      )
+      ) {
         throw new Error('expected positions');
+      }
+
       expect(healthy.value.position.commit).toBe(
         tombstone.position.commit + 1n,
       );
       const types: string[] = [];
-      for await (const { event } of client.readStream('rpc-healthy'))
-        if (event) types.push(event.type);
+
+      for await (const { event } of client.readStream('rpc-healthy')) {
+        if (event) {
+          types.push(event.type);
+        }
+      }
+
       expect(types).toEqual(['healthy']);
     } finally {
       mongo.off('commandStarted', listener);
@@ -557,6 +655,7 @@ describe('test-only Mongo group RPC bridge', () => {
       .spyOn(backend, 'tombstone')
       .mockImplementation((request) => {
         deletionEntered();
+
         return originalTombstone(request);
       });
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -569,6 +668,7 @@ describe('test-only Mongo group RPC bridge', () => {
         await gate;
         await originalCommit.call(this);
       });
+
     try {
       const append = client.appendToStream(
         'rpc-race',
@@ -580,8 +680,10 @@ describe('test-only Mongo group RPC bridge', () => {
         jsonEvent({ type: 'peer', data: {} }),
         { streamState: ANY },
       );
+
       await atCommit;
       const deletion = client.tombstoneStream('rpc-race');
+
       await atDeletion;
       release();
       const [written, peerResult, deleted] = await Promise.all([
@@ -589,6 +691,7 @@ describe('test-only Mongo group RPC bridge', () => {
         peer,
         deletion,
       ]);
+
       expect(peerResult.success).toBe(true);
       expect(written.position).toBeDefined();
       expect(deleted.position).toBeDefined();
@@ -614,9 +717,11 @@ describe('test-only Mongo group RPC bridge', () => {
       commandName: string;
       command: Record<string, unknown>;
     }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     };
+
     mongo.on('commandStarted', listener);
     try {
       const results = await Promise.all(
@@ -628,6 +733,7 @@ describe('test-only Mongo group RPC bridge', () => {
           ),
         ),
       );
+
       expect(results.every((result) => result.success)).toBe(true);
       expect(commits).toHaveLength(1);
       expect(commits[0].writeConcern).toMatchObject({ w: 'majority', j: true });
@@ -658,16 +764,26 @@ describe('test-only Mongo group RPC bridge', () => {
           )),
       ),
     ]).finally(() => clearTimeout(timeout));
+
     expect(results[0].status).toBe('rejected');
-    if (results[0].status !== 'rejected') throw new Error('expected rejection');
+
+    if (results[0].status !== 'rejected') {
+      throw new Error('expected rejection');
+    }
+
     expect(results[0].reason).toBeInstanceOf(UnknownError);
     expect(results[1]).toMatchObject({
       status: 'fulfilled',
       value: { success: true },
     });
     const types: string[] = [];
-    for await (const { event } of client.readAll())
-      if (event?.type === 'large') types.push(event.type);
+
+    for await (const { event } of client.readAll()) {
+      if (event?.type === 'large') {
+        types.push(event.type);
+      }
+    }
+
     expect(types).toEqual([]);
   });
   it('isolates a queued deadline from a concurrent append on the same client', async () => {
@@ -685,6 +801,7 @@ describe('test-only Mongo group RPC bridge', () => {
         await gate;
         await originalCommit.call(this);
       });
+
     try {
       const active = Promise.all(
         ['rpc-active-a', 'rpc-active-b'].map((stream) =>
@@ -695,6 +812,7 @@ describe('test-only Mongo group RPC bridge', () => {
           ),
         ),
       );
+
       await atCommit;
       const expired = client.appendToStream(
         'rpc-queued-deadline',
@@ -721,13 +839,19 @@ describe('test-only Mongo group RPC bridge', () => {
             )),
         ),
       ]).finally(() => clearTimeout(timeout));
+
       expect(error).toBeInstanceOf(DeadlineExceededError);
       release();
       expect((await active).every((value) => value.success)).toBe(true);
       expect(await peer).toMatchObject({ success: true });
       const events: string[] = [];
-      for await (const { event } of client.readAll())
-        if (event?.type === 'expired') events.push(event.type);
+
+      for await (const { event } of client.readAll()) {
+        if (event?.type === 'expired') {
+          events.push(event.type);
+        }
+      }
+
       expect(events).toEqual([]);
     } finally {
       release();
@@ -750,6 +874,7 @@ describe('test-only Mongo group RPC bridge', () => {
       });
     const enqueue = jest.spyOn(dispatcher, 'enqueue');
     let settlements = 0;
+
     try {
       const started = Date.now();
       const expired = client
@@ -760,6 +885,7 @@ describe('test-only Mongo group RPC bridge', () => {
         .then(
           (value) => {
             settlements++;
+
             return value;
           },
           (error: unknown) => {
@@ -776,6 +902,7 @@ describe('test-only Mongo group RPC bridge', () => {
         jsonEvent({ type: 'peer', data: {} }),
         { streamState: ANY, deadline: 5000 },
       );
+
       await atCommit;
       expect(enqueue.mock.calls[0][3]?.deadline).toEqual(expect.any(Number));
       const error = await Promise.race([
@@ -784,14 +911,20 @@ describe('test-only Mongo group RPC bridge', () => {
           setTimeout(() => reject(new Error('deadline did not settle')), 2000),
         ),
       ]);
+
       expect(error).toBeInstanceOf(UnknownError);
       expect(Date.now() - started).toBeLessThan(2000);
       release();
       expect(await peer).toMatchObject({ success: true });
       commit.mockRestore();
       const types: string[] = [];
-      for await (const { event } of client.readStream('rpc-deadline'))
-        if (event) types.push(event.type);
+
+      for await (const { event } of client.readStream('rpc-deadline')) {
+        if (event) {
+          types.push(event.type);
+        }
+      }
+
       expect(types).toEqual(['late']);
       expect(settlements).toBe(1);
     } finally {
@@ -812,9 +945,11 @@ describe('test-only Mongo group RPC bridge', () => {
       });
     const commits: string[] = [];
     const listener = (event: { commandName: string }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.commandName);
+      }
     };
+
     mongo.on('commandStarted', listener);
     try {
       const appends = ['rpc-unknown-a', 'rpc-unknown-b'].map((stream) =>
@@ -837,13 +972,19 @@ describe('test-only Mongo group RPC bridge', () => {
           );
         }),
       ]).finally(() => clearTimeout(timeout));
+
       expect(observedOutcomes).toEqual(['unknown', 'unknown']);
+
       for (const result of results) {
         expect(result.status).toBe('rejected');
-        if (result.status !== 'rejected')
+
+        if (result.status !== 'rejected') {
           throw new Error('expected uncertainty');
+        }
+
         expect(result.reason).toBeInstanceOf(UnknownError);
       }
+
       expect(commits).toHaveLength(1);
       // Reads can use transactions too; inject only into the target commit.
       spy.mockRestore();
@@ -854,10 +995,16 @@ describe('test-only Mongo group RPC bridge', () => {
           { streamState: ANY, deadline: 2000 },
         ),
       ).toMatchObject({ success: true });
+
       for (const stream of ['rpc-unknown-a', 'rpc-unknown-b']) {
         const types: string[] = [];
-        for await (const { event } of client.readStream(stream))
-          if (event) types.push(event.type);
+
+        for await (const { event } of client.readStream(stream)) {
+          if (event) {
+            types.push(event.type);
+          }
+        }
+
         expect(types).toEqual(['unknown']);
       }
     } finally {

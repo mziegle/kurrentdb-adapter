@@ -11,6 +11,7 @@ test.each(['abort', 'session', 'inactive', 'commit'] as const)(
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('a', 1, 1);
     const batch = queue.seal(1);
     const session = {
@@ -29,6 +30,7 @@ test.each(['abort', 'session', 'inactive', 'commit'] as const)(
     const report = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
+
     try {
       const error: unknown = await runMongoGroup(
         { startSession: () => session } as MongoClient,
@@ -39,6 +41,7 @@ test.each(['abort', 'session', 'inactive', 'commit'] as const)(
             : Promise.reject(new Error('work')),
         { maxAttempts: 1, maxCommitAttempts: 1 },
       ).catch((e: unknown) => e);
+
       expect(runner.isDefinitiveGroupAbort(error, batch)).toBe(false);
     } finally {
       report.mockRestore();
@@ -76,8 +79,10 @@ test('does not expose evidence while abort or session cleanup is pending', async
     { maxAttempts: 1, maxCommitAttempts: 1 },
   ).catch((e: unknown) => {
     finished = true;
+
     return e;
   });
+
   await new Promise((resolve) => setImmediate(resolve));
   expect(member.outcome).toEqual({ kind: 'aborted' });
   expect(finished).toBe(false);
@@ -88,6 +93,7 @@ test('does not expose evidence while abort or session cleanup is pending', async
   expect(queue.activeGroups).toBe(1);
   releaseSession();
   const error = await result;
+
   expect(runner.isDefinitiveGroupAbort(error, batch)).toBe(false);
 });
 
@@ -97,6 +103,7 @@ test('shutdown timeout during abort prevents definitive evidence', async () => {
     maxEvents: 1,
     maxBytes: 1,
   });
+
   queue.enqueue('a', 1, 1);
   const batch = queue.seal(1);
   let release!: () => void;
@@ -112,6 +119,7 @@ test('shutdown timeout during abort prevents definitive evidence', async () => {
     inTransaction: () => true,
     abortTransaction: jest.fn(() => {
       entered();
+
       return gate;
     }),
     endSession: jest.fn().mockResolvedValue(undefined),
@@ -122,10 +130,12 @@ test('shutdown timeout during abort prevents definitive evidence', async () => {
     () => Promise.reject(new Error('work')),
     { maxAttempts: 1, maxCommitAttempts: 1 },
   ).catch((e: unknown) => e);
+
   await ready;
   await queue.shutdown(0);
   release();
   const error = await result;
+
   expect(runner.isDefinitiveGroupAbort(error, batch)).toBe(false);
 });
 
@@ -152,6 +162,7 @@ test('does not certify an unmonitored mock abort or forged error', async () => {
   const predicate = Reflect.get(runner, 'isDefinitiveGroupAbort') as
     | ((error: unknown, batch: unknown) => boolean)
     | undefined;
+
   expect(predicate).toBeDefined();
   expect(predicate!(error, batch)).toBe(false);
   expect(predicate!({ outcome: 'aborted' }, batch)).toBe(false);
@@ -174,6 +185,7 @@ test('preserves acknowledged commit when session cleanup fails', async () => {
     endSession,
   } as unknown as ClientSession;
   const client = { startSession: () => session } as MongoClient;
+
   await runMongoGroup(
     client,
     queue.seal(1),
@@ -196,6 +208,7 @@ test('invalid limits abort the sealed batch and release capacity', async () => {
   const member = queue.enqueue('a', 1, 1)!;
   const startSession = jest.fn();
   const client = { startSession } as unknown as MongoClient;
+
   await expect(
     runMongoGroup(client, queue.seal(1), (value) => Promise.resolve(value), {
       maxAttempts: 0,
@@ -232,12 +245,16 @@ test.each(['work', 'commit'] as const)(
       endSession,
     } as unknown as ClientSession;
     const client = { startSession: () => session } as MongoClient;
+
     await expect(
       runMongoGroup(
         client,
         queue.seal(1),
         (value) => {
-          if (phase === 'work') return Promise.reject(primary);
+          if (phase === 'work') {
+            return Promise.reject(primary);
+          }
+
           return Promise.resolve(value);
         },
         { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -263,6 +280,7 @@ test('does not replay transient work when abort acknowledgement is unverified', 
   const a = queue.enqueue('a', 1, 1)!;
   const b = queue.enqueue('b', 1, 1)!;
   const transient = new MongoError('write conflict');
+
   transient.addErrorLabel('TransientTransactionError');
   const startTransaction = jest.fn();
   const abortTransaction = jest.fn().mockResolvedValue(undefined);
@@ -279,9 +297,14 @@ test('does not replay transient work when abort acknowledgement is unverified', 
   const apply = (value: string, received: ClientSession): Promise<string> => {
     expect(received).toBe(session);
     calls++;
-    if (calls === 2) return Promise.reject(transient);
+
+    if (calls === 2) {
+      return Promise.reject(transient);
+    }
+
     return Promise.resolve(`${value}-${calls}`);
   };
+
   await expect(
     runMongoGroup(
       { startSession } as unknown as MongoClient,
@@ -307,6 +330,7 @@ test('retries uncertain commit without replay and closes once', async () => {
   });
   const member = queue.enqueue('a', 1, 1)!;
   const unknown = new MongoError('lost reply');
+
   unknown.addErrorLabel('UnknownTransactionCommitResult');
   const commitTransaction = jest
     .fn()
@@ -320,6 +344,7 @@ test('retries uncertain commit without replay and closes once', async () => {
   } as unknown as ClientSession;
   const client = { startSession: () => session } as MongoClient;
   const apply = jest.fn((value: string) => Promise.resolve(value));
+
   await runMongoGroup(client, queue.seal(1), apply, {
     maxAttempts: 2,
     maxCommitAttempts: 2,
@@ -343,6 +368,7 @@ test.each([
   });
   const member = queue.enqueue('a', 1, 1)!;
   const transient = new MongoError('transient');
+
   transient.addErrorLabel('TransientTransactionError');
   const error = scenario === 'non-transient' ? new Error('work') : transient;
   const abortTransaction =
@@ -367,6 +393,7 @@ test.each([
   const report = jest
     .spyOn(console, 'error')
     .mockImplementation(() => undefined);
+
   try {
     await expect(
       runMongoGroup(
@@ -402,6 +429,7 @@ test('shutdown while abort cleanup is pending prevents another transaction', asy
   });
   const member = queue.enqueue('a', 1, 1)!;
   const transient = new MongoError('conflict');
+
   transient.addErrorLabel('TransientTransactionError');
   let release!: () => void;
   let entered!: () => void;
@@ -418,6 +446,7 @@ test('shutdown while abort cleanup is pending prevents another transaction', asy
     inTransaction: () => true,
     abortTransaction: jest.fn(() => {
       entered();
+
       return gate;
     }),
     endSession,
@@ -428,6 +457,7 @@ test('shutdown while abort cleanup is pending prevents another transaction', asy
     () => Promise.reject(transient),
     { maxAttempts: 2, maxCommitAttempts: 1 },
   ).catch(() => undefined);
+
   await ready;
   await queue.shutdown(0);
   release();
@@ -460,6 +490,7 @@ test('publishes commit before hanging cleanup while retaining capacity', async (
     (value) => Promise.resolve(value),
     { maxAttempts: 1, maxCommitAttempts: 1 },
   );
+
   await new Promise((resolve) => setImmediate(resolve));
   expect(member.outcome).toEqual({ kind: 'committed', value: 'a' });
   expect(queue.enqueue('blocked', 1, 1)).toBeUndefined();
@@ -479,12 +510,14 @@ test('reports cleanup failures without changing committed result even if reporte
   const report = jest.spyOn(console, 'error').mockImplementation(() => {
     throw new Error('report failed');
   });
+
   try {
     const session = {
       startTransaction: jest.fn(),
       commitTransaction: jest.fn().mockResolvedValue(undefined),
       endSession: jest.fn().mockRejectedValue(failure),
     } as unknown as ClientSession;
+
     await runMongoGroup(
       { startSession: () => session } as MongoClient,
       queue.seal(1),
@@ -504,16 +537,19 @@ test('retains capacity if session cleanup fails', async () => {
     maxEvents: 1,
     maxBytes: 1,
   });
+
   queue.enqueue('a', 1, 1);
   const report = jest
     .spyOn(console, 'error')
     .mockImplementation(() => undefined);
+
   try {
     const session = {
       startTransaction: jest.fn(),
       commitTransaction: jest.fn().mockResolvedValue(undefined),
       endSession: jest.fn().mockRejectedValue(new Error('failed')),
     } as unknown as ClientSession;
+
     await runMongoGroup(
       { startSession: () => session } as MongoClient,
       queue.seal(1),
@@ -549,6 +585,7 @@ test('shutdown settles unknown without releasing a live transaction budget', asy
     { maxAttempts: 1, maxCommitAttempts: 1 },
   );
   const result = running.catch(() => undefined);
+
   await new Promise((resolve) => setImmediate(resolve));
   await queue.shutdown(0);
   expect(member.outcome).toEqual({ kind: 'unknown' });
@@ -585,6 +622,7 @@ test('publishes work failure before hanging abort cleanup', async () => {
     { maxAttempts: 1, maxCommitAttempts: 1 },
   );
   const result = running.catch(() => undefined);
+
   await new Promise((resolve) => setImmediate(resolve));
   expect(member.outcome).toEqual({ kind: 'aborted' });
   expect(queue.activeGroups).toBe(1);

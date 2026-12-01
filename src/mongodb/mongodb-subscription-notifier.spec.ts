@@ -14,6 +14,7 @@ class FakeChangeStream {
   close(): Promise<void> {
     this.closed = true;
     this.wake?.();
+
     return Promise.resolve();
   }
 
@@ -25,9 +26,16 @@ class FakeChangeStream {
         });
         this.wake = undefined;
       }
-      if (this.closed) return;
+
+      if (this.closed) {
+        return;
+      }
+
       const change = this.changes.shift();
-      if (change) yield change;
+
+      if (change) {
+        yield change;
+      }
     }
   }
 }
@@ -45,12 +53,14 @@ function createFixture(): {
     }),
     watch,
   } as unknown as Db;
+
   return { changeStream, db, watch };
 }
 
 test('uses one database change stream to wake subscription waiters', async () => {
   const { changeStream, db, watch } = createFixture();
   const notifier = new MongoSubscriptionNotifier();
+
   await notifier.start(db);
   const observed = notifier.observe();
   const waiting = notifier.waitForChange(observed);
@@ -77,6 +87,7 @@ test('uses one database change stream to wake subscription waiters', async () =>
 test('does not miss a change that arrives before the waiter is registered', async () => {
   const { changeStream, db } = createFixture();
   const notifier = new MongoSubscriptionNotifier();
+
   await notifier.start(db);
   const observed = notifier.observe();
 
@@ -90,6 +101,7 @@ test('does not miss a change that arrives before the waiter is registered', asyn
 test('closing releases idle subscription waiters', async () => {
   const { db } = createFixture();
   const notifier = new MongoSubscriptionNotifier();
+
   await notifier.start(db);
   const waiting = notifier.waitForChange(notifier.observe());
 

@@ -17,10 +17,12 @@ test('shutdown leaves Mongo open while a subscription transaction is live', asyn
     withTransaction: async () => {
       entered();
       await gate;
+
       return { rows: [], visibleRevision: -1 };
     },
     endSession: async () => {},
   };
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({ collection: () => ({}) }),
     startSession: () => session,
@@ -33,11 +35,14 @@ test('shutdown leaves Mongo open while a subscription transaction is live', asyn
     options: { stream: { streamIdentifier: { streamName: Buffer.from('s') } } },
   } as unknown as ReadReq;
   const iterator = service.subscribeToStream(request, () => false);
+
   try {
     await iterator.next();
     const pending = iterator.next();
+
     await started;
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await shutdown;
     expect(process.exitCode).toBe(1);

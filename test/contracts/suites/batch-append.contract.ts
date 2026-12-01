@@ -90,6 +90,7 @@ export function registerBatchAppendContractSuite(
         ]);
 
       let caughtError: unknown;
+
       try {
         await context
           .backend()

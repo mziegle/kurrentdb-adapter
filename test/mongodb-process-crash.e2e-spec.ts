@@ -19,6 +19,7 @@ type WorkerMessage = {
 
 async function bounded<T>(promise: Promise<T>, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
+
   try {
     return await Promise.race([
       promise,
@@ -31,7 +32,9 @@ async function bounded<T>(promise: Promise<T>, label: string): Promise<T> {
       }),
     ]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -42,15 +45,22 @@ function message(child: ChildProcess, kind: string): Promise<WorkerMessage> {
       15000,
     );
     const onMessage = (value: WorkerMessage) => {
-      if (value?.kind === kind) finish(undefined, value);
+      if (value?.kind === kind) {
+        finish(undefined, value);
+      }
     };
     const onExit = () => finish(new Error(`worker exited before ${kind}`));
+
     function finish(error?: Error, value?: WorkerMessage) {
       clearTimeout(timer);
       child.off('message', onMessage);
       child.off('exit', onExit);
-      if (error) reject(error);
-      else if (value) resolve(value);
+
+      if (error) {
+        reject(error);
+      } else if (value) {
+        resolve(value);
+      }
     }
     child.on('message', onMessage);
     child.on('exit', onExit);
@@ -58,10 +68,14 @@ function message(child: ChildProcess, kind: string): Promise<WorkerMessage> {
 }
 
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+
   const exited = new Promise<void>((resolve) =>
     child.once('exit', () => resolve()),
   );
+
   child.kill('SIGKILL');
   await Promise.race([
     exited,
@@ -87,6 +101,7 @@ describe('fixed leader process crash', () => {
       let container: StartedTestContainer | undefined;
       let mongo: MongoClient | undefined;
       const children: ChildProcess[] = [];
+
       try {
         container = await new GenericContainer('mongo:7')
           .withCommand([
@@ -113,9 +128,11 @@ describe('fixed leader process crash', () => {
           'while (!db.hello().isWritablePrimary) { sleep(200); }',
         ]);
         const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
         mongo = new MongoClient(uri);
         await mongo.connect();
         const db = mongo.db('crash');
+
         await db.collection('fence').insertOne({
           _id: 'writer',
           owner: null,
@@ -130,17 +147,21 @@ describe('fixed leader process crash', () => {
           .createIndex({ position: 1 }, { unique: true });
         const old = await acquire(db, null, 0, 'old');
         const leader = spawn(role, [uri, JSON.stringify(old)]);
+
         children.push(leader);
         const ready = await message(leader, 'ready');
         const staged = message(leader, gate);
         const client = spawn('client', [String(ready.port)]);
+
         children.push(client);
         const result = message(client, 'result');
+
         await staged;
         const atGate = await db
           .collection<{ name: string; position: number }>('events')
           .find({}, { readConcern: { level: 'majority' } })
           .toArray();
+
         expect(
           atGate.map(({ name, position }) => ({ name, position })),
         ).toEqual(committed ? [{ name: 'staged-old', position: 1 }] : []);
@@ -148,14 +169,17 @@ describe('fixed leader process crash', () => {
         expect(leader.signalCode).toBe('SIGKILL');
         expect((await result).outcome).toBe('unknown');
         const takeover = spawn('takeover', [uri, JSON.stringify(old)]);
+
         children.push(takeover);
         const completed = await message(takeover, 'completed');
+
         expect(completed.epoch).toEqual(old.epoch + 1);
         const events = await db
           .collection<{ name: string; position: number }>('events')
           .find({}, { readConcern: { level: 'majority' } })
           .sort({ position: 1 })
           .toArray();
+
         expect(
           events.map(({ name, position }) => ({ name, position })),
         ).toEqual([
@@ -168,9 +192,13 @@ describe('fixed leader process crash', () => {
           await Promise.all(children.map(stop));
         } finally {
           try {
-            if (mongo) await bounded(mongo.close(), 'MongoDB close');
+            if (mongo) {
+              await bounded(mongo.close(), 'MongoDB close');
+            }
           } finally {
-            if (container) await bounded(container.stop(), 'container stop');
+            if (container) {
+              await bounded(container.stop(), 'container stop');
+            }
           }
         }
       }

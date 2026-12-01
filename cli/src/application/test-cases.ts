@@ -8,6 +8,7 @@ function testStreamName(prefix: string): string {
 
 export async function runAppendTest(backend: BackendClient): Promise<{ stream: string; appended: number }> {
   const stream = testStreamName('kcli-append-test');
+
   await backend.appendToStream(stream, [
     { eventType: 'append-test', data: { case: 'append', seq: 1 } },
   ]);
@@ -17,12 +18,14 @@ export async function runAppendTest(backend: BackendClient): Promise<{ stream: s
 
 export async function runReadTest(backend: BackendClient): Promise<{ stream: string; read: number }> {
   const stream = testStreamName('kcli-read-test');
+
   await backend.appendToStream(stream, [
     { eventType: 'read-test', data: { case: 'read', seq: 1 } },
     { eventType: 'read-test', data: { case: 'read', seq: 2 } },
   ]);
 
   const events = await backend.readStream(stream, { fromRevision: 0n, limit: 10 });
+
   return { stream, read: events.length };
 }
 
@@ -33,6 +36,7 @@ export async function runSubscribeTest(backend: BackendClient): Promise<{ stream
   const readPromise = (async (): Promise<void> => {
     for await (const event of backend.subscribeToStream(stream)) {
       received.push(event.eventType);
+
       if (received.length >= 3) {
         break;
       }
@@ -46,6 +50,7 @@ export async function runSubscribeTest(backend: BackendClient): Promise<{ stream
   ]);
 
   await readPromise;
+
   return { stream, delivered: received.length };
 }
 

@@ -2,6 +2,7 @@ import { MongoEventStoreService } from './mongodb-event-store.service';
 import { TransactionAdmission } from './transaction-admission';
 
 let savedExitCode: typeof process.exitCode;
+
 beforeEach(() => {
   savedExitCode = process.exitCode;
 });
@@ -14,12 +15,14 @@ test('shutdown does not close Mongo when admitted work has not drained', async (
   try {
     const service = new MongoEventStoreService();
     const admission = new TransactionAdmission(2, 100);
+
     Object.defineProperty(service, 'admission', { value: admission });
     const release = await admission.acquire(1);
     const close = jest
       .spyOn(service['infrastructure'], 'close')
       .mockResolvedValue();
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(2500);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -33,8 +36,10 @@ test('shutdown leaves Mongo open while a cancelled scavenge transaction or clean
   jest.useFakeTimers();
   try {
     const service = new MongoEventStoreService();
+
     Object.defineProperty(service, 'scavengeEnabled', { value: true });
     const admission = new TransactionAdmission(2, 100);
+
     jest.spyOn(admission, 'shutdown').mockResolvedValue();
     Object.defineProperty(service, 'admission', { value: admission });
     let finishTransaction!: () => void;
@@ -56,6 +61,7 @@ test('shutdown leaves Mongo open while a cancelled scavenge transaction or clean
         yield { _id: 's' };
       },
     };
+
     jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
       db: () => ({ collection: () => ({ find: () => cursor }) }),
       startSession: () => session,
@@ -63,9 +69,11 @@ test('shutdown leaves Mongo open while a cancelled scavenge transaction or clean
     const close = jest
       .spyOn(service['infrastructure'], 'close')
       .mockResolvedValue();
+
     service.startScavenge();
     await jest.advanceTimersByTimeAsync(0);
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(2500);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -83,6 +91,7 @@ test('shutdown is bounded when a scavenge cursor stalls and does not close live 
   jest.useFakeTimers();
   try {
     const service = new MongoEventStoreService();
+
     Object.defineProperty(service, 'scavengeEnabled', { value: true });
     const cursor = {
       close: jest.fn().mockResolvedValue(undefined),
@@ -90,17 +99,20 @@ test('shutdown is bounded when a scavenge cursor stalls and does not close live 
         return { next: () => new Promise(() => {}) };
       },
     };
+
     jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
       db: () => ({ collection: () => ({ find: () => cursor }) }),
     } as never);
     const close = jest
       .spyOn(service['infrastructure'], 'close')
       .mockResolvedValue();
+
     service.startScavenge();
     let finished = false;
     const shutdown = service.onModuleDestroy().then(() => {
       finished = true;
     });
+
     await jest.advanceTimersByTimeAsync(1500);
     expect(finished).toBe(true);
     expect(close).not.toHaveBeenCalled();
@@ -113,11 +125,13 @@ test('shutdown is bounded when a scavenge cursor stalls and does not close live 
 test('failed scavenge cursor cleanup never authorizes client closure', async () => {
   jest.useFakeTimers();
   const service = new MongoEventStoreService();
+
   Object.defineProperty(service, 'scavengeEnabled', { value: true });
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
   const close = jest
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({
       collection: () => ({
@@ -136,6 +150,7 @@ test('failed scavenge cursor cleanup never authorizes client closure', async () 
     const shutdown = expect(service.onModuleDestroy()).rejects.toThrow(
       'Scavenge cleanup unconfirmed',
     );
+
     await jest.advanceTimersByTimeAsync(2000);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -147,6 +162,7 @@ test('failed scavenge cursor cleanup never authorizes client closure', async () 
 
 test('stopping a scavenge aborts the cursor operation', async () => {
   const service = new MongoEventStoreService();
+
   Object.defineProperty(service, 'scavengeEnabled', { value: true });
   let signal: AbortSignal | undefined;
   const cursor = {
@@ -159,11 +175,13 @@ test('stopping a scavenge aborts the cursor operation', async () => {
       });
     },
   };
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({
       collection: () => ({
         find: (_query: unknown, options: { signal?: AbortSignal }) => {
           signal = options.signal;
+
           return cursor;
         },
       }),
@@ -171,6 +189,7 @@ test('stopping a scavenge aborts the cursor operation', async () => {
   } as never);
   const result = service.startScavenge();
   const task = service['scavenges'].get(result.scavengeId)!.task!;
+
   service.stopScavenge({ options: { scavengeId: result.scavengeId } });
   expect(signal?.aborted).toBe(true);
   await task;
@@ -180,6 +199,7 @@ test('stopping a scavenge aborts the cursor operation', async () => {
 test('stopping a scavenge removes its admission waiter and closes its cursor', async () => {
   const service = new MongoEventStoreService();
   const admission = new TransactionAdmission(2, 100);
+
   Object.defineProperty(service, 'admission', { value: admission });
   Object.defineProperty(service, 'scavengeEnabled', { value: true });
   const release = await admission.acquire(1);
@@ -191,17 +211,21 @@ test('stopping a scavenge removes its admission waiter and closes its cursor', a
       yield { _id: 's' };
     },
   };
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({ collection: () => ({ find: () => cursor }) }),
   } as never);
   const result = service.startScavenge();
+
   await new Promise((resolve) => setImmediate(resolve));
   const task = service['scavenges'].get(result.scavengeId)!.task!;
+
   service.stopScavenge({ options: { scavengeId: result.scavengeId } });
   const settled = await Promise.race([
     task.then(() => true),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 100)),
   ]);
+
   expect(settled).toBe(true);
   expect(close).toHaveBeenCalled();
   release();

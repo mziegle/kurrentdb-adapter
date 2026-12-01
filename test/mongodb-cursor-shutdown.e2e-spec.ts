@@ -20,6 +20,7 @@ describe('Mongo cursor cleanup during shutdown', () => {
   let uri: string;
   const previous = { ...process.env };
   let savedExitCode: typeof process.exitCode;
+
   beforeEach(() => {
     savedExitCode = process.exitCode;
   });
@@ -46,7 +47,11 @@ describe('Mongo cursor cleanup during shutdown', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
   });
   afterAll(async () => {
@@ -56,15 +61,19 @@ describe('Mongo cursor cleanup during shutdown', () => {
 
   it('does not mistake driver close for server cursor destruction', async () => {
     const client = new MongoClient(uri);
+
     await client.connect();
     const session = client.startSession();
     const db = client.db('cursor_failpoint');
     const collection = db.collection('items');
+
     try {
       await collection.insertMany([{ n: 1 }, { n: 2 }, { n: 3 }]);
       const cursor = collection.find({}, { session, batchSize: 1 });
+
       expect(await cursor.next()).not.toBeNull();
       const id = cursor.id;
+
       expect(id?.isZero()).toBe(false);
       await db.admin().command({
         configureFailPoint: 'failCommand',
@@ -75,12 +84,14 @@ describe('Mongo cursor cleanup during shutdown', () => {
         cleanup: 'complete',
       };
       const service = new MongoEventStoreService();
+
       await service['readCursor'](cursor, cleanup, () => Promise.resolve());
       expect(cleanup.cleanup).toBe('complete'); // local driver work only
       const reply = await db.command(
         { getMore: id, collection: 'items', batchSize: 1 },
         { session },
       );
+
       expect((reply.cursor as { nextBatch: unknown[] }).nextBatch).toHaveLength(
         1,
       );
@@ -127,8 +138,10 @@ describe('Mongo cursor cleanup during shutdown', () => {
           url: `127.0.0.1:${port}`,
         },
       });
+
       await app.listen();
       const client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+
       await client.appendToStream(
         'cursor-target',
         jsonEvent({ type: 'seed', data: {} }),
@@ -165,26 +178,34 @@ describe('Mongo cursor cleanup during shutdown', () => {
           ...args: Parameters<typeof originalFind>
         ) {
           const cursor = originalFind.apply(this, args) as FindCursor<Document>;
+
           if (this.collectionName === 'stream_events') {
             find.mockRestore();
             const toArray = cursor.toArray.bind(cursor) as () => Promise<
               Document[]
             >;
+
             jest.spyOn(cursor, 'toArray').mockImplementation(async () => {
               const rows = await toArray();
               // The driver may already have exhausted/closed this cursor. Gate
               // only the service's explicit close, not driver-internal closes.
               const close = cursor.close.bind(cursor) as () => Promise<void>;
+
               jest.spyOn(cursor, 'close').mockImplementation(async () => {
                 entered();
                 await gate;
-                if (outcome === 'failure')
+
+                if (outcome === 'failure') {
                   throw new Error('injected cursor close failure');
+                }
+
                 await close();
               });
+
               return rows;
             });
           }
+
           return cursor;
         } as typeof originalFind);
       const diagnostic = jest.spyOn(console, 'error').mockImplementation();
@@ -192,11 +213,13 @@ describe('Mongo cursor cleanup during shutdown', () => {
         | ReturnType<KurrentDBClient['subscribeToStream']>
         | undefined;
       let operation: Promise<unknown> | undefined;
+
       try {
         if (kind === 'read') {
           operation = (async () => {
-            for await (const event of client.readStream('cursor-target'))
+            for await (const event of client.readStream('cursor-target')) {
               void event;
+            }
           })().catch((error: unknown) => error);
         } else {
           subscription = client.subscribeToStream('cursor-target', {
@@ -206,6 +229,7 @@ describe('Mongo cursor cleanup during shutdown', () => {
             .next()
             .catch((error: unknown) => error);
         }
+
         await Promise.race([
           started,
           new Promise<never>((_, reject) =>
@@ -216,11 +240,13 @@ describe('Mongo cursor cleanup during shutdown', () => {
           ),
         ]);
         const shutdown = backend.onModuleDestroy();
+
         await shutdown;
         expect(process.exitCode).toBe(1);
         expect(closeClient).not.toHaveBeenCalled();
         release();
         await operation;
+
         if (outcome === 'hang') {
           await Promise.race([
             clientClosed,

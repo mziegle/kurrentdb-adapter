@@ -55,6 +55,7 @@ type GroupResult =
 
 function safeInteger(value: unknown): number {
   const result = Number(value);
+
   if (!Number.isSafeInteger(result)) {
     throw Object.assign(
       new Error('MongoDB positions and revisions must be safe integers.'),
@@ -63,6 +64,7 @@ function safeInteger(value: unknown): number {
       },
     );
   }
+
   return result;
 }
 
@@ -113,10 +115,12 @@ export class MongoEventStoreService implements EventStoreBackend {
         'Experimental MongoDB group commit requires MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER=true; this acknowledgement does not enforce single-adapter operation or provide fencing.',
       );
     }
+
     this.infrastructure = new MongoInfrastructureService(
       process.env.MONGODB_URI ?? 'mongodb://localhost:27017/?replicaSet=rs0',
       process.env.MONGODB_DATABASE ?? 'kurrentdb_adapter',
     );
+
     if (process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT === 'true') {
       const client = this.infrastructure.getClient();
       const db = client.db(this.infrastructure.getDatabaseName());
@@ -124,6 +128,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         256,
         16 * 1024 * 1024,
       ));
+
       this.groupDispatcher = new CooperativeDispatcher(
         {
           maxRequests: 32,
@@ -137,10 +142,13 @@ export class MongoEventStoreService implements EventStoreBackend {
         async (finalize, ownership) => {
           const release = await admission.acquire(1);
           const batch = finalize();
+
           if (!batch) {
             release();
+
             return;
           }
+
           const outcome = await runMongoGroup(
             client,
             batch,
@@ -155,7 +163,11 @@ export class MongoEventStoreService implements EventStoreBackend {
             { maxAttempts: 1, maxCommitAttempts: 1 },
             ownership(),
           );
-          if (outcome.cleanup === 'complete') release();
+
+          if (outcome.cleanup === 'complete') {
+            release();
+          }
+
           return outcome;
         },
       );
@@ -178,12 +190,17 @@ export class MongoEventStoreService implements EventStoreBackend {
   private shutdownResponse?: Promise<void>;
 
   onModuleDestroy(): Promise<void> {
-    if (this.shutdownResponse) return this.shutdownResponse;
+    if (this.shutdownResponse) {
+      return this.shutdownResponse;
+    }
+
     this.shuttingDown = true;
+
     for (const scavenge of this.scavenges.values()) {
       scavenge.cancelled = true;
       scavenge.controller.abort();
     }
+
     const groups = this.groupDispatcher?.shutdown(1000);
     const admission = this.admission?.shutdown();
     const tasks = [...this.scavenges.values()].flatMap((s) =>
@@ -199,8 +216,13 @@ export class MongoEventStoreService implements EventStoreBackend {
       ...this.liveReads,
       ...tasks,
     ]).then(async () => {
-      if (this.liveScavengeTransactions.size || this.unconfirmedScavengeCleanup)
+      if (
+        this.liveScavengeTransactions.size ||
+        this.unconfirmedScavengeCleanup
+      ) {
         throw new Error('Scavenge cleanup unconfirmed');
+      }
+
       await (this.closingClient ??= this.infrastructure.close());
     });
     const report = (message: string) => {
@@ -212,6 +234,7 @@ export class MongoEventStoreService implements EventStoreBackend {
     };
 
     let timedOut = false;
+
     void drained.catch(() => {
       if (timedOut) {
         report('MongoDB shutdown or client close failed after timeout');
@@ -220,6 +243,7 @@ export class MongoEventStoreService implements EventStoreBackend {
     });
     this.shutdownResponse = (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       try {
         const complete = await Promise.race([
           drained.then(() => true),
@@ -231,24 +255,35 @@ export class MongoEventStoreService implements EventStoreBackend {
             }, 1000);
           }),
         ]);
-        if (!complete) report('MongoDB shutdown or client close not confirmed');
+
+        if (!complete) {
+          report('MongoDB shutdown or client close not confirmed');
+        }
       } finally {
-        if (timer) clearTimeout(timer);
+        if (timer) {
+          clearTimeout(timer);
+        }
       }
     })();
+
     return this.shutdownResponse;
   }
 
   private async trackRead<T>(
     work: (cleanup: OrdinaryCleanup) => Promise<T>,
   ): Promise<T> {
-    if (this.shuttingDown) throw new GroupDispatchError('closed');
+    if (this.shuttingDown) {
+      throw new GroupDispatchError('closed');
+    }
+
     let release!: () => void;
     const live = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     this.liveReads.add(live);
     const cleanup: OrdinaryCleanup = { cleanup: 'complete' };
+
     try {
       return await work(cleanup);
     } finally {
@@ -265,14 +300,18 @@ export class MongoEventStoreService implements EventStoreBackend {
     work: () => Promise<R>,
   ): Promise<R> {
     const previouslyUnconfirmed = cleanup.cleanup === 'unconfirmed';
+
     cleanup.cleanup = 'unconfirmed';
     try {
       return await work();
     } finally {
       await cursor.close();
+
       // This only confirms local driver work has settled. The driver suppresses
       // killCursors errors; server-side cursor destruction is not confirmed.
-      if (!previouslyUnconfirmed) cleanup.cleanup = 'complete';
+      if (!previouslyUnconfirmed) {
+        cleanup.cleanup = 'complete';
+      }
     }
   }
 
@@ -282,9 +321,14 @@ export class MongoEventStoreService implements EventStoreBackend {
     work: () => Promise<T>,
   ): Promise<T> {
     const uncertain = cleanup.cleanup === 'unconfirmed';
+
     cleanup.cleanup = 'unconfirmed';
     const result = await work();
-    if (!uncertain) cleanup.cleanup = 'complete';
+
+    if (!uncertain) {
+      cleanup.cleanup = 'complete';
+    }
+
     return result;
   }
 
@@ -295,13 +339,18 @@ export class MongoEventStoreService implements EventStoreBackend {
     externalCleanup?: OrdinaryCleanup,
     trackLive?: (task: Promise<T>, cleanup: OrdinaryCleanup) => void,
   ): Promise<T> {
-    if (this.shuttingDown) throw new GroupDispatchError('closed');
+    if (this.shuttingDown) {
+      throw new GroupDispatchError('closed');
+    }
+
     const cleanup = externalCleanup ?? { cleanup: 'complete' };
     const release = await this.admission?.acquire(bytes, context);
+
     if (this.shuttingDown) {
       release?.();
       throw new GroupDispatchError('closed');
     }
+
     if (
       context?.signal.aborted ||
       (context?.deadline !== undefined && context.deadline <= Date.now())
@@ -309,6 +358,7 @@ export class MongoEventStoreService implements EventStoreBackend {
       release?.();
       throw new GroupDispatchError('cancelled');
     }
+
     const task = (async () => {
       try {
         return await work(cleanup);
@@ -321,9 +371,12 @@ export class MongoEventStoreService implements EventStoreBackend {
           }
           throw new GroupDispatchError('unknown', error);
         }
+
         throw error;
       } finally {
-        if (cleanup.cleanup === 'complete') release?.();
+        if (cleanup.cleanup === 'complete') {
+          release?.();
+        }
       }
     })();
     const settled = () =>
@@ -331,22 +384,35 @@ export class MongoEventStoreService implements EventStoreBackend {
         ? Promise.resolve()
         : new Promise<void>(() => {});
     const live = task.then(settled, settled);
+
     this.liveOrdinary.add(live);
     void live.then(() => this.liveOrdinary.delete(live));
+
     if (context?.retainUntil) {
       context.retainUntil(live);
     }
+
     trackLive?.(task, cleanup);
-    if (!context) return task;
+
+    if (!context) {
+      return task;
+    }
+
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let settled = false;
       const clear = () => {
         context.signal.removeEventListener('abort', cancel);
-        if (timer !== undefined) clearTimeout(timer);
+
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
       };
       const cancel = () => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
+
         settled = true;
         clear();
         reject(new GroupDispatchError('unknown'));
@@ -358,26 +424,38 @@ export class MongoEventStoreService implements EventStoreBackend {
         ) {
           cancel();
         } else if (context.deadline !== undefined) {
-          if (timer !== undefined) clearTimeout(timer);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+          }
+
           timer = setTimeout(
             expire,
             Math.min(context.deadline - Date.now(), 2147483647),
           );
         }
       };
+
       context.signal.addEventListener('abort', cancel, { once: true });
       expire();
       void task.then(
         (value) => {
           expire();
-          if (settled) return;
+
+          if (settled) {
+            return;
+          }
+
           settled = true;
           clear();
           resolve(value);
         },
         (error: unknown) => {
           expire();
-          if (settled) return;
+
+          if (settled) {
+            return;
+          }
+
           settled = true;
           clear();
           // Preserve protocol errors, including non-Error driver rejections.
@@ -393,15 +471,25 @@ export class MongoEventStoreService implements EventStoreBackend {
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<AppendResp> {
-    if (cleanup) cleanup.cleanup = 'complete';
+    if (cleanup) {
+      cleanup.cleanup = 'complete';
+    }
+
     const options = messages.find((message) => message.options)?.options;
-    if (!options?.streamIdentifier?.streamName)
+
+    if (!options?.streamIdentifier?.streamName) {
       throw new Error('Append request must include a stream identifier.');
-    if (options.revision !== undefined) toNumber(options.revision);
+    }
+
+    if (options.revision !== undefined) {
+      toNumber(options.revision);
+    }
+
     const streamName = decodeStreamName(options.streamIdentifier.streamName);
     const events = messages.flatMap((message) =>
       message.proposedMessage ? [message.proposedMessage] : [],
     );
+
     if (
       this.groupDispatcher &&
       !streamName.startsWith('$') &&
@@ -412,23 +500,36 @@ export class MongoEventStoreService implements EventStoreBackend {
       events.length === 1
     ) {
       // Group cleanup is governed by its own ownership protocol.
-      if (cleanup) cleanup.cleanup = 'unconfirmed';
+      if (cleanup) {
+        cleanup.cleanup = 'unconfirmed';
+      }
+
       const result = await this.groupDispatcher.enqueue(
         { stream: streamName, options, events },
         1,
         requestSize(messages, 1024 * 1024, true),
         context,
       );
-      if (result.kind === 'error') throw result.error;
+
+      if (result.kind === 'error') {
+        throw result.error;
+      }
+
       return result.value;
     }
+
     const policyUpdate = parseMetadataPolicyUpdate(streamName, events);
+
     if (policyUpdate) {
-      if (policyUpdate.policy.truncateBefore != null)
+      if (policyUpdate.policy.truncateBefore != null) {
         safeInteger(policyUpdate.policy.truncateBefore);
-      if (policyUpdate.policy.maxCount != null)
+      }
+
+      if (policyUpdate.policy.maxCount != null) {
         safeInteger(policyUpdate.policy.maxCount);
+      }
     }
+
     return this.admitted(
       this.admission ? requestSize(messages, 16 * 1024 * 1024, true) : 0,
       context,
@@ -436,7 +537,11 @@ export class MongoEventStoreService implements EventStoreBackend {
         const client = this.infrastructure.getClient();
         const db = client.db(this.infrastructure.getDatabaseName());
         const session = client.startSession();
-        if (cleanup) cleanup.cleanup = 'unconfirmed';
+
+        if (cleanup) {
+          cleanup.cleanup = 'unconfirmed';
+        }
+
         try {
           const result = await session.withTransaction(() =>
             this.appendInTransaction(
@@ -448,8 +553,11 @@ export class MongoEventStoreService implements EventStoreBackend {
               policyUpdate,
             ),
           );
-          if (!result)
+
+          if (!result) {
             throw new Error('MongoDB transaction returned no result');
+          }
+
           return result;
         } finally {
           await endOrdinarySession(session, cleanup);
@@ -493,8 +601,10 @@ export class MongoEventStoreService implements EventStoreBackend {
             { $inc: { value: -(events.length || 1) } },
             { session },
           );
+
         return { kind: 'error', error };
       }
+
       throw error;
     }
   }
@@ -518,13 +628,18 @@ export class MongoEventStoreService implements EventStoreBackend {
     const state = await db
       .collection('streams')
       .findOne({ _id: streamName } as Document, { session });
-    if (state?.tombstoned) throw new StreamDeletedServiceError(streamName);
+
+    if (state?.tombstoned) {
+      throw new StreamDeletedServiceError(streamName);
+    }
+
     const current =
       state?.revision === undefined || state.deleted
         ? null
         : safeInteger(state.revision);
     const expected =
       options.revision === undefined ? undefined : toNumber(options.revision);
+
     // Only a single initial event proves the original request boundary.
     if (
       options.noStream !== undefined &&
@@ -539,6 +654,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         .find({ streamName, generation: 0 }, { session })
         .sort({ revision: 1 })
         .toArray();
+
       if (
         stored.length === events.length &&
         stored.every(
@@ -555,6 +671,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         )
       ) {
         const position = safeInteger(stored[stored.length - 1].position);
+
         return {
           success: {
             currentRevision: current,
@@ -566,6 +683,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         };
       }
     }
+
     if (
       !(
         options.any !== undefined ||
@@ -591,7 +709,8 @@ export class MongoEventStoreService implements EventStoreBackend {
         },
       };
     }
-    if (!events.length)
+
+    if (!events.length) {
       return {
         success: {
           currentRevision: current ?? undefined,
@@ -599,9 +718,12 @@ export class MongoEventStoreService implements EventStoreBackend {
           noPosition: {},
         },
       };
+    }
+
     const lastPosition = safeInteger(counter!.value);
     const revision =
       state?.revision === undefined ? -1 : safeInteger(state.revision);
+
     await db.collection('stream_events').insertMany(
       events.map((event, i) => ({
         streamName,
@@ -616,6 +738,7 @@ export class MongoEventStoreService implements EventStoreBackend {
       })),
       { session },
     );
+
     if (policyUpdate) {
       await db
         .collection('retention')
@@ -625,7 +748,9 @@ export class MongoEventStoreService implements EventStoreBackend {
           { upsert: true, session },
         );
     }
+
     const lastRevision = safeInteger(revision + events.length);
+
     await db
       .collection('streams')
       .updateOne(
@@ -633,6 +758,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         { $set: { revision: lastRevision, deleted: false } },
         { upsert: true, session },
       );
+
     return {
       success: {
         currentRevision: lastRevision,
@@ -653,15 +779,24 @@ export class MongoEventStoreService implements EventStoreBackend {
     cleanup: OrdinaryCleanup,
   ): Promise<ReadResp[]> {
     const options = request.options;
-    if (!options) throw new Error('Read request must include options.');
-    if (options.stream?.revision !== undefined)
+
+    if (!options) {
+      throw new Error('Read request must include options.');
+    }
+
+    if (options.stream?.revision !== undefined) {
       toNumber(options.stream.revision);
+    }
+
     if (options.all?.position) {
       toNumber(options.all.position.commitPosition ?? 0);
       toNumber(options.all.position.preparePosition ?? 0);
     }
-    if (options.filter && !options.all)
+
+    if (options.filter && !options.all) {
       return unsupported('filtered stream reads');
+    }
+
     if (options.all) {
       const backwards = isBackwardsRead(options.readDirection);
       const boundary = options.all.position
@@ -669,10 +804,15 @@ export class MongoEventStoreService implements EventStoreBackend {
           (backwards ? 1 : 0)
         : undefined;
       const filter: Document = {};
-      if (options.filter)
+
+      if (options.filter) {
         Object.assign(filter, this.readFilter(options.filter));
-      if (boundary !== undefined)
+      }
+
+      if (boundary !== undefined) {
         filter.position = backwards ? { $lte: boundary } : { $gte: boundary };
+      }
+
       const cursor = this.infrastructure
         .getClient()
         .db(this.infrastructure.getDatabaseName())
@@ -683,6 +823,7 @@ export class MongoEventStoreService implements EventStoreBackend {
       const rows = await this.readCursor(cursor, cleanup, () =>
         cursor.toArray(),
       );
+
       if (
         options.resolveLinks &&
         rows.some(
@@ -690,12 +831,17 @@ export class MongoEventStoreService implements EventStoreBackend {
             (row.metadata as Record<string, unknown> | undefined)?.type ===
             '$>',
         )
-      )
+      ) {
         return unsupported('link resolution');
+      }
+
       return rows.map((row) => this.mapRow(row));
     }
-    if (!options.stream?.streamIdentifier?.streamName)
+
+    if (!options.stream?.streamIdentifier?.streamName) {
       return unsupported('reads other than individual streams or $all');
+    }
+
     const streamName = decodeStreamName(
       options.stream.streamIdentifier.streamName,
     );
@@ -703,8 +849,10 @@ export class MongoEventStoreService implements EventStoreBackend {
     const client = this.infrastructure.getClient();
     const db = client.db(this.infrastructure.getDatabaseName());
     const session = client.startSession();
+
     cleanup.cleanup = 'unconfirmed';
     const cursorCleanup: OrdinaryCleanup = { cleanup: 'complete' };
+
     try {
       return await session.withTransaction(
         async () => {
@@ -713,9 +861,12 @@ export class MongoEventStoreService implements EventStoreBackend {
               .collection('streams')
               .findOne({ _id: streamName } as Document, { session }),
           );
-          if (state?.tombstoned)
+
+          if (state?.tombstoned) {
             throw new StreamDeletedServiceError(streamName);
-          if (!state || state.deleted)
+          }
+
+          if (!state || state.deleted) {
             return [
               {
                 streamNotFound: {
@@ -723,6 +874,8 @@ export class MongoEventStoreService implements EventStoreBackend {
                 },
               },
             ];
+          }
+
           const backwards = isBackwardsRead(options.readDirection);
           const boundary =
             stream.revision === undefined
@@ -739,14 +892,19 @@ export class MongoEventStoreService implements EventStoreBackend {
             generation: 0,
             revision: { $gte: visibleFrom },
           };
-          if (boundary !== undefined)
+
+          if (boundary !== undefined) {
             filter.revision = backwards
               ? { $gte: visibleFrom, $lte: boundary }
               : { $gte: Math.max(visibleFrom, boundary) };
-          if (policy?.maxAge != null)
+          }
+
+          if (policy?.maxAge != null) {
             filter.createdAt = {
               $gte: new Date(Date.now() - Number(policy.maxAge) * 1000),
             };
+          }
+
           const cursor = db
             .collection('stream_events')
             .find(filter, { session })
@@ -755,6 +913,7 @@ export class MongoEventStoreService implements EventStoreBackend {
           const rows = await this.readCursor(cursor, cursorCleanup, () =>
             cursor.toArray(),
           );
+
           if (
             options.resolveLinks &&
             rows.some(
@@ -762,8 +921,10 @@ export class MongoEventStoreService implements EventStoreBackend {
                 (row.metadata as Record<string, unknown> | undefined)?.type ===
                 '$>',
             )
-          )
+          ) {
             return unsupported('link resolution');
+          }
+
           return rows.map((row) => this.mapRow(row));
         },
         { readConcern: { level: 'snapshot' } },
@@ -776,20 +937,26 @@ export class MongoEventStoreService implements EventStoreBackend {
 
   private readFilter(filter: ReadReq_Options_FilterOptions): Document {
     const expression = filter.streamIdentifier ?? filter.eventType;
-    if (!expression)
+
+    if (!expression) {
       throw new Error(
         'Read filters must target a stream identifier or event type.',
       );
+    }
+
     const prefixes = (expression.prefix ?? []).filter(
       (prefix) => prefix.length > 0,
     );
     const pattern = prefixes.length
       ? `^(?:${prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`
       : expression.regex;
-    if (!pattern)
+
+    if (!pattern) {
       throw new Error(
         'Read filters must include a stream name or event type regex/prefix.',
       );
+    }
+
     return {
       [filter.streamIdentifier ? 'streamName' : 'metadata.type']: {
         $regex: pattern,
@@ -799,6 +966,7 @@ export class MongoEventStoreService implements EventStoreBackend {
 
   private visibleFrom(state: Document, policy: Document | null): number {
     safeInteger(state.revision ?? -1);
+
     return safeInteger(
       Math.max(
         safeInteger(state.visibleFrom ?? 0),
@@ -851,6 +1019,7 @@ export class MongoEventStoreService implements EventStoreBackend {
           { sort: { position: -1 }, projection: { position: 1 } },
         ),
       ]);
+
       return {
         activeScavenges: this.scavenges.size,
         currentGlobalPosition: latest ? safeInteger(latest.position) : 0,
@@ -870,9 +1039,13 @@ export class MongoEventStoreService implements EventStoreBackend {
   ): Promise<BatchAppendResp> {
     const first = requests[0];
     const options = requests.find((request) => request.options)?.options;
-    if (!first?.correlationId || !options?.streamIdentifier?.streamName)
+
+    if (!first?.correlationId || !options?.streamIdentifier?.streamName) {
       throw new Error('Batch append requires correlation and stream options.');
+    }
+
     let result: AppendResp;
+
     try {
       result = await this.append(
         [
@@ -907,6 +1080,7 @@ export class MongoEventStoreService implements EventStoreBackend {
           ),
         };
       }
+
       throw error;
     }
     const common = {
@@ -917,7 +1091,8 @@ export class MongoEventStoreService implements EventStoreBackend {
       any: options.any,
       streamExists: options.streamExists,
     };
-    if (result.success)
+
+    if (result.success) {
       return {
         ...common,
         success: {
@@ -927,6 +1102,8 @@ export class MongoEventStoreService implements EventStoreBackend {
           position: result.success.position,
         },
       };
+    }
+
     return {
       ...common,
       error: this.protocol.createBatchAppendWrongExpectedVersionStatus(
@@ -944,23 +1121,30 @@ export class MongoEventStoreService implements EventStoreBackend {
       .db(this.infrastructure.getDatabaseName())
       .collection('stream_events');
     const filter = options.filter ? this.readFilter(options.filter) : {};
+
     if (options.all?.position) {
       toNumber(options.all.position.commitPosition ?? 0);
       toNumber(options.all.position.preparePosition ?? 0);
     }
+
     const resolveLinks = options.resolveLinks === true;
     let position = options.all?.position
       ? toNumber(options.all.position.commitPosition ?? 0)
       : -1;
+
     if (options.all?.end !== undefined) {
       const last = await this.trackRead(async (cleanup) => {
         const cursor = events.find().sort({ position: -1 }).limit(1);
+
         return this.readCursor(cursor, cleanup, () => cursor.next());
       });
+
       position = last ? safeInteger(last.position) : -1;
     }
+
     yield { confirmation: { subscriptionId: randomUUID() } };
     let caughtUp = false;
+
     while (!this.shuttingDown && !isCancelled()) {
       const observedVersion = this.subscriptionNotifier.observe();
       const rows = await this.trackRead(async (cleanup) => {
@@ -968,22 +1152,32 @@ export class MongoEventStoreService implements EventStoreBackend {
           .find({ ...filter, position: { $gt: position } })
           .sort({ position: 1 })
           .limit(256);
+
         return this.readCursor(cursor, cleanup, () => cursor.toArray());
       });
+
       if (rows.length) {
         for (const row of rows) {
-          if (this.shuttingDown || isCancelled()) return;
-          if (resolveLinks && isLinkRow(row))
+          if (this.shuttingDown || isCancelled()) {
+            return;
+          }
+
+          if (resolveLinks && isLinkRow(row)) {
             return unsupported('link resolution in $all subscriptions');
+          }
+
           position = safeInteger(row.position);
           yield this.mapRow(row);
         }
+
         continue;
       }
+
       if (!caughtUp) {
         yield { caughtUp: { timestamp: createTimestamp() } };
         caughtUp = true;
       }
+
       await this.subscriptionNotifier.waitForChange(observedVersion);
     }
   }
@@ -992,20 +1186,34 @@ export class MongoEventStoreService implements EventStoreBackend {
     request: ReadReq,
     isCancelled: () => boolean,
   ): AsyncGenerator<ReadResp> {
-    if (this.shuttingDown) throw new GroupDispatchError('closed');
+    if (this.shuttingDown) {
+      throw new GroupDispatchError('closed');
+    }
+
     const options = request.options;
+
     if (options?.all) {
-      if (isBackwardsRead(options.readDirection))
+      if (isBackwardsRead(options.readDirection)) {
         return unsupported('backwards $all subscriptions');
+      }
+
       yield* this.subscribeToAll(options, isCancelled);
+
       return;
     }
-    if (!options?.stream?.streamIdentifier?.streamName)
+
+    if (!options?.stream?.streamIdentifier?.streamName) {
       return unsupported('$all subscriptions');
-    if (options.filter)
+    }
+
+    if (options.filter) {
       return unsupported('filters on individual-stream subscriptions');
-    if (isBackwardsRead(options.readDirection))
+    }
+
+    if (isBackwardsRead(options.readDirection)) {
       return unsupported('backwards stream subscriptions');
+    }
+
     const streamName = decodeStreamName(
       options.stream.streamIdentifier.streamName,
     );
@@ -1017,23 +1225,29 @@ export class MongoEventStoreService implements EventStoreBackend {
       options.stream.revision !== undefined
         ? toNumber(options.stream.revision)
         : -1;
+
     if (options.stream.end !== undefined) {
       const state = await this.trackRead((cleanup) =>
         this.readOne(cleanup, () =>
           db.collection('streams').findOne({ _id: streamName } as Document),
         ),
       );
+
       lastRevision =
         state?.revision === undefined ? -1 : safeInteger(state.revision);
     }
+
     yield { confirmation: { subscriptionId: randomUUID() } };
     let caughtUp = false;
+
     while (!this.shuttingDown && !isCancelled()) {
       const observedVersion = this.subscriptionNotifier.observe();
       const batch = await this.trackRead(async (cleanup) => {
         const session = this.infrastructure.getClient().startSession();
+
         cleanup.cleanup = 'unconfirmed';
         const cursorCleanup: OrdinaryCleanup = { cleanup: 'complete' };
+
         try {
           return await session.withTransaction(
             async () => {
@@ -1042,8 +1256,11 @@ export class MongoEventStoreService implements EventStoreBackend {
                   .collection('streams')
                   .findOne({ _id: streamName } as Document, { session }),
               );
-              if (state?.tombstoned)
+
+              if (state?.tombstoned) {
                 throw new StreamDeletedServiceError(streamName);
+              }
+
               const policy = await this.readOne(cursorCleanup, () =>
                 db
                   .collection('retention')
@@ -1053,7 +1270,8 @@ export class MongoEventStoreService implements EventStoreBackend {
                 lastRevision,
                 this.visibleFrom(state ?? {}, policy) - 1,
               );
-              if (!state || state.deleted)
+
+              if (!state || state.deleted) {
                 return {
                   rows: [],
                   visibleRevision: Math.max(
@@ -1061,6 +1279,8 @@ export class MongoEventStoreService implements EventStoreBackend {
                     safeInteger(state?.visibleFrom ?? 0) - 1,
                   ),
                 };
+              }
+
               const cursor = events
                 .find(
                   {
@@ -1084,6 +1304,7 @@ export class MongoEventStoreService implements EventStoreBackend {
               const rows = await this.readCursor(cursor, cursorCleanup, () =>
                 cursor.toArray(),
               );
+
               return {
                 rows,
                 visibleRevision: Math.max(
@@ -1100,17 +1321,26 @@ export class MongoEventStoreService implements EventStoreBackend {
         }
       });
       const rows = batch.rows;
+
       lastRevision = batch.visibleRevision;
+
       if (rows.length) {
         for (const row of rows) {
-          if (this.shuttingDown || isCancelled()) return;
-          if (options.resolveLinks && isLinkRow(row))
+          if (this.shuttingDown || isCancelled()) {
+            return;
+          }
+
+          if (options.resolveLinks && isLinkRow(row)) {
             return unsupported('link resolution in stream subscriptions');
+          }
+
           lastRevision = safeInteger(row.revision);
           yield this.mapRow(row);
         }
+
         continue;
       }
+
       if (!caughtUp) {
         yield {
           caughtUp: {
@@ -1120,6 +1350,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         };
         caughtUp = true;
       }
+
       await this.subscriptionNotifier.waitForChange(observedVersion);
     }
   }
@@ -1128,13 +1359,22 @@ export class MongoEventStoreService implements EventStoreBackend {
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<DeleteResp> {
-    if (cleanup) cleanup.cleanup = 'complete';
+    if (cleanup) {
+      cleanup.cleanup = 'complete';
+    }
+
     const options = request.options;
-    if (!options?.streamIdentifier?.streamName)
+
+    if (!options?.streamIdentifier?.streamName) {
       throw new Error('Missing stream identifier');
+    }
+
     const streamName = decodeStreamName(options.streamIdentifier.streamName);
-    if (streamName.startsWith('$$'))
+
+    if (streamName.startsWith('$$')) {
       return unsupported('stream metadata and retention');
+    }
+
     return this.admitted(
       this.admission ? requestSize(request, 16 * 1024 * 1024, true) : 0,
       context,
@@ -1142,7 +1382,11 @@ export class MongoEventStoreService implements EventStoreBackend {
         const client = this.infrastructure.getClient();
         const db = client.db(this.infrastructure.getDatabaseName());
         const session = client.startSession();
-        if (cleanup) cleanup.cleanup = 'unconfirmed';
+
+        if (cleanup) {
+          cleanup.cleanup = 'unconfirmed';
+        }
+
         try {
           return await session.withTransaction(async () => {
             await db
@@ -1155,8 +1399,11 @@ export class MongoEventStoreService implements EventStoreBackend {
             const state = await db
               .collection('streams')
               .findOne({ _id: streamName } as Document, { session });
-            if (state?.tombstoned)
+
+            if (state?.tombstoned) {
               throw new StreamDeletedServiceError(streamName);
+            }
+
             const current =
               state?.revision === undefined || state.deleted
                 ? null
@@ -1165,6 +1412,7 @@ export class MongoEventStoreService implements EventStoreBackend {
               options.revision === undefined
                 ? undefined
                 : toNumber(options.revision);
+
             if (
               !(
                 options.any !== undefined ||
@@ -1179,13 +1427,18 @@ export class MongoEventStoreService implements EventStoreBackend {
                 current,
               );
             }
-            if (current === null) return { noPosition: {} };
+
+            if (current === null) {
+              return { noPosition: {} };
+            }
+
             const last = await db
               .collection('stream_events')
               .findOne(
                 { streamName, generation: 0, revision: current },
                 { session },
               );
+
             await db.collection('streams').updateOne(
               { _id: streamName } as Document,
               {
@@ -1197,6 +1450,7 @@ export class MongoEventStoreService implements EventStoreBackend {
               { session },
             );
             const position = safeInteger(last!.position);
+
             return {
               position: { commitPosition: position, preparePosition: position },
             };
@@ -1213,13 +1467,22 @@ export class MongoEventStoreService implements EventStoreBackend {
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<TombstoneResp> {
-    if (cleanup) cleanup.cleanup = 'complete';
+    if (cleanup) {
+      cleanup.cleanup = 'complete';
+    }
+
     const options = request.options;
-    if (!options?.streamIdentifier?.streamName)
+
+    if (!options?.streamIdentifier?.streamName) {
       throw new Error('Missing stream identifier');
+    }
+
     const streamName = decodeStreamName(options.streamIdentifier.streamName);
-    if (streamName.startsWith('$$'))
+
+    if (streamName.startsWith('$$')) {
       return unsupported('stream metadata and retention');
+    }
+
     return this.admitted(
       this.admission ? requestSize(request, 16 * 1024 * 1024, true) : 0,
       context,
@@ -1227,7 +1490,11 @@ export class MongoEventStoreService implements EventStoreBackend {
         const client = this.infrastructure.getClient();
         const db = client.db(this.infrastructure.getDatabaseName());
         const session = client.startSession();
-        if (cleanup) cleanup.cleanup = 'unconfirmed';
+
+        if (cleanup) {
+          cleanup.cleanup = 'unconfirmed';
+        }
+
         try {
           return await session.withTransaction(async () => {
             const counter = await db
@@ -1240,8 +1507,11 @@ export class MongoEventStoreService implements EventStoreBackend {
             const state = await db
               .collection('streams')
               .findOne({ _id: streamName } as Document, { session });
-            if (state?.tombstoned)
+
+            if (state?.tombstoned) {
               throw new StreamDeletedServiceError(streamName);
+            }
+
             const current =
               state?.revision === undefined || state.deleted
                 ? null
@@ -1250,6 +1520,7 @@ export class MongoEventStoreService implements EventStoreBackend {
               options.revision === undefined
                 ? undefined
                 : toNumber(options.revision);
+
             if (
               !(
                 options.any !== undefined ||
@@ -1264,12 +1535,14 @@ export class MongoEventStoreService implements EventStoreBackend {
                 current,
               );
             }
+
             const revision = safeInteger(
               (state?.revision === undefined
                 ? -1
                 : safeInteger(state.revision)) + 1,
             );
             const position = safeInteger(counter!.value);
+
             await db.collection('stream_events').insertOne(
               {
                 streamName,
@@ -1294,6 +1567,7 @@ export class MongoEventStoreService implements EventStoreBackend {
                 { $set: { revision, tombstoned: true } },
                 { upsert: true, session },
               );
+
             return {
               position: { commitPosition: position, preparePosition: position },
             };
@@ -1306,8 +1580,14 @@ export class MongoEventStoreService implements EventStoreBackend {
     );
   }
   startScavenge(): ScavengeResp {
-    if (this.shuttingDown) throw new GroupDispatchError('closed');
-    if (!this.scavengeEnabled) unsupported('scavenging (disabled by default)');
+    if (this.shuttingDown) {
+      throw new GroupDispatchError('closed');
+    }
+
+    if (!this.scavengeEnabled) {
+      unsupported('scavenging (disabled by default)');
+    }
+
     const scavengeId = randomUUID();
     const state: {
       cancelled: boolean;
@@ -1317,21 +1597,27 @@ export class MongoEventStoreService implements EventStoreBackend {
       cancelled: false,
       controller: new AbortController(),
     };
+
     this.scavenges.set(scavengeId, state);
     state.task = this.runScavenge(state)
       .catch((error: unknown) => {
-        if (!state.cancelled) console.error('MongoDB scavenge failed', error);
+        if (!state.cancelled) {
+          console.error('MongoDB scavenge failed', error);
+        }
       })
       .finally(() => this.scavenges.delete(scavengeId));
+
     return { scavengeId, scavengeResult: ScavengeResp_ScavengeResult.Started };
   }
   stopScavenge(request: StopScavengeReq): ScavengeResp {
     const scavengeId = request.options?.scavengeId ?? '';
     const state = this.scavenges.get(scavengeId);
+
     if (state) {
       state.cancelled = true;
       state.controller.abort();
     }
+
     return { scavengeId, scavengeResult: ScavengeResp_ScavengeResult.Stopped };
   }
 
@@ -1344,16 +1630,25 @@ export class MongoEventStoreService implements EventStoreBackend {
     const cursor = db
       .collection('streams')
       .find({}, { projection: { _id: 1 }, signal: state.controller.signal });
+
     try {
       for await (const stream of cursor) {
-        if (state.cancelled) break;
+        if (state.cancelled) {
+          break;
+        }
+
         const streamName = String(stream._id);
+
         await this.admitted(
           1,
           { signal: state.controller.signal },
           async (cleanup) => {
-            if (state.cancelled) return;
+            if (state.cancelled) {
+              return;
+            }
+
             const session = client.startSession();
+
             cleanup.cleanup = 'unconfirmed';
             try {
               await session.withTransaction(
@@ -1370,7 +1665,11 @@ export class MongoEventStoreService implements EventStoreBackend {
                   const current = await db
                     .collection('streams')
                     .findOne({ _id: streamName } as Document, { session });
-                  if (!current || current.revision === undefined) return;
+
+                  if (!current || current.revision === undefined) {
+                    return;
+                  }
+
                   const policy = await db
                     .collection('retention')
                     .findOne({ _id: streamName } as Document, { session });
@@ -1382,6 +1681,7 @@ export class MongoEventStoreService implements EventStoreBackend {
                   const conditions: Document[] = [
                     { revision: { $lt: before } },
                   ];
+
                   if (streamName.startsWith('$$')) {
                     const latestMetadata = await db
                       .collection('stream_events')
@@ -1393,14 +1693,17 @@ export class MongoEventStoreService implements EventStoreBackend {
                         },
                         { sort: { revision: -1 }, session },
                       );
-                    if (latestMetadata)
+
+                    if (latestMetadata) {
                       conditions.push({
                         'metadata.type': '$metadata',
                         'metadata.content-type': 'application/json',
                         revision: { $lt: safeInteger(latestMetadata.revision) },
                       });
+                    }
                   }
-                  if (policy?.maxAge != null)
+
+                  if (policy?.maxAge != null) {
                     conditions.push({
                       createdAt: {
                         $lt: new Date(
@@ -1408,6 +1711,8 @@ export class MongoEventStoreService implements EventStoreBackend {
                         ),
                       },
                     });
+                  }
+
                   await db.collection('stream_events').deleteMany(
                     {
                       streamName,
@@ -1428,12 +1733,14 @@ export class MongoEventStoreService implements EventStoreBackend {
             this.liveScavengeTransactions.add(task);
             void task.then(
               () => {
-                if (cleanup.cleanup === 'complete')
+                if (cleanup.cleanup === 'complete') {
                   this.liveScavengeTransactions.delete(task);
+                }
               },
               () => {
-                if (cleanup.cleanup === 'complete')
+                if (cleanup.cleanup === 'complete') {
                   this.liveScavengeTransactions.delete(task);
+                }
               },
             );
           },

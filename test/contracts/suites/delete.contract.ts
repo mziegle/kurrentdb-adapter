@@ -40,6 +40,7 @@ export function registerDeleteContractSuite(
       );
 
       const allEvents = await readAllEventsForStream(context, streamName);
+
       expect(allEvents).toMatchObject([
         {
           streamId: streamName,
@@ -102,6 +103,7 @@ export function registerDeleteContractSuite(
       ]);
 
       const allEvents = await readAllEventsForStream(context, streamName);
+
       expect(allEvents).toHaveLength(3);
       expect(allEvents).toMatchObject([
         {
@@ -140,6 +142,7 @@ export function registerDeleteContractSuite(
         ]);
 
       let caughtError: unknown;
+
       try {
         await context.backend().getClient().deleteStream(streamName, {
           expectedRevision: 0n,
@@ -186,6 +189,7 @@ async function readAllEventsForStream(
     });
 
   const received: Array<{ streamId: string; type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;

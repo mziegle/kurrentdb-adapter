@@ -130,19 +130,23 @@ export class PostgresProtocolService {
       name?: string;
     };
     const metadata = new Metadata();
+
     metadata.set('exception', 'wrong-expected-version');
     metadata.set('stream-name', streamName);
     metadata.set(
       'expected-version',
       expectedRevision === undefined ? '-2' : expectedRevision.toString(),
     );
+
     if (currentRevision !== null) {
       metadata.set('actual-version', currentRevision.toString());
     }
+
     error.name = 'WrongExpectedVersionError';
     error.code = status.UNKNOWN;
     error.details = 'Wrong expected version.';
     error.metadata = metadata;
+
     return error;
   }
 

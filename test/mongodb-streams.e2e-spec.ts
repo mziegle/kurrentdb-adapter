@@ -47,14 +47,22 @@ describe('MongoDB backend through the official client', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const election = await container.exec([
       'mongosh',
       '--quiet',
       '--eval',
       'while (!db.hello().isWritablePrimary) { sleep(200); }',
     ]);
-    if (election.exitCode !== 0) throw new Error(election.output);
+
+    if (election.exitCode !== 0) {
+      throw new Error(election.output);
+    }
+
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_URI = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
     process.env.MONGODB_DATABASE = 'adapter_test';
@@ -62,6 +70,7 @@ describe('MongoDB backend through the official client', () => {
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
+
     backend = fixture.get<EventStoreBackend>(EVENT_STORE_BACKEND);
     try {
       backend.startScavenge({ options: undefined });
@@ -70,6 +79,7 @@ describe('MongoDB backend through the official client', () => {
       expect(error).toMatchObject({ code: status.UNIMPLEMENTED });
     }
     const port = await getFreePort();
+
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -126,7 +136,10 @@ describe('MongoDB backend through the official client', () => {
       const spy = jest
         .spyOn(backend, method)
         .mockImplementation(async (request, context) => {
-          if (!context) throw new Error('missing write context');
+          if (!context) {
+            throw new Error('missing write context');
+          }
+
           didEnter = true;
           observed(context);
           await gate;
@@ -136,6 +149,7 @@ describe('MongoDB backend through the official client', () => {
             finish();
           }
         });
+
       try {
         const result =
           method === 'delete'
@@ -146,7 +160,9 @@ describe('MongoDB backend through the official client', () => {
           () => true,
         );
         const context = await entered;
+
         expect(context.deadline).toBeGreaterThan(Date.now());
+
         if (!context.signal.aborted) {
           await new Promise<void>((resolve) =>
             context.signal.addEventListener('abort', () => resolve(), {
@@ -154,10 +170,15 @@ describe('MongoDB backend through the official client', () => {
             }),
           );
         }
+
         expect(await settled).toBe(true);
       } finally {
         release();
-        if (didEnter) await backendFinished;
+
+        if (didEnter) {
+          await backendFinished;
+        }
+
         spy.mockRestore();
       }
     },
@@ -183,19 +204,25 @@ describe('MongoDB backend through the official client', () => {
         const name = Buffer.from(
           requests[0].options!.streamIdentifier!.streamName,
         ).toString();
+
         if (name === 'isolated-healthy') {
           entered();
           await gate;
         }
-        if (name === 'isolated-deleted')
+
+        if (name === 'isolated-deleted') {
           throw new StreamDeletedServiceError(name);
+        }
+
         return original(requests, context);
       });
+
     try {
       const healthy = client.appendToStream(
         'isolated-healthy',
         jsonEvent({ type: 'ok', data: {} }),
       );
+
       void healthy.catch(() => undefined);
       await ready;
       const deleted = client.appendToStream(
@@ -211,14 +238,20 @@ describe('MongoDB backend through the official client', () => {
           ).unref(),
         ),
       ]);
+
       release();
       const healthyResult = await healthy;
+
       expect(deletedResult).toBeInstanceOf(StreamDeletedError);
       expect(healthyResult.success).toBe(true);
       const eventTypes: string[] = [];
+
       for await (const event of client.readStream('isolated-healthy')) {
-        if (event.event) eventTypes.push(event.event.type);
+        if (event.event) {
+          eventTypes.push(event.event.type);
+        }
       }
+
       expect(eventTypes).toEqual(['ok']);
     } finally {
       release();
@@ -246,9 +279,11 @@ describe('MongoDB backend through the official client', () => {
         url: `127.0.0.1:${port}`,
       },
     });
+
     await other.listen();
     const writer = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
     const stream = 'cross-instance-subscription';
+
     await writer.appendToStream(
       stream,
       jsonEvent({ type: 'history', data: {} }),
@@ -259,6 +294,7 @@ describe('MongoDB backend through the official client', () => {
     const resumed = client.subscribeToStream(stream, { fromRevision: 0n });
     const resumedCaughtUp = once(resumed, 'caughtUp');
     const caughtUp = once(subscription, 'caughtUp');
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         {
@@ -268,6 +304,7 @@ describe('MongoDB backend through the official client', () => {
       >;
       const next = async () => {
         let timer: NodeJS.Timeout | undefined;
+
         try {
           return await Promise.race([
             iterator.next(),
@@ -282,11 +319,13 @@ describe('MongoDB backend through the official client', () => {
           clearTimeout(timer);
         }
       };
+
       expect(await next()).toMatchObject({
         value: { event: { type: 'history' } },
       });
       await Promise.all([caughtUp, resumedCaughtUp]);
       const resumedNext = resumed[Symbol.asyncIterator]().next();
+
       await writer.appendToStream(stream, [
         jsonEvent({ type: 'live-one', data: {} }),
         jsonEvent({ type: 'live-two', data: {} }),
@@ -330,9 +369,11 @@ describe('MongoDB backend through the official client', () => {
           url: `127.0.0.1:${port}`,
         },
       });
+
       await other.listen();
       const writer = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
       const stream = `end-race-${kind}`;
+
       await writer.appendToStream(
         stream,
         jsonEvent({ type: 'before', data: {} }),
@@ -352,6 +393,7 @@ describe('MongoDB backend through the official client', () => {
             filter,
             options,
           )) as Document | null;
+
           if (
             kind === 'stream' &&
             this.collectionName === 'streams' &&
@@ -363,6 +405,7 @@ describe('MongoDB backend through the official client', () => {
             observed();
             await resume;
           }
+
           return result;
         });
       // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -371,12 +414,14 @@ describe('MongoDB backend through the official client', () => {
         .spyOn(FindCursor.prototype, 'next')
         .mockImplementation(async function (this: FindCursor) {
           const result = (await cursorNext.call(this)) as Document | null;
+
           if (kind === 'all' && !intercepted) {
             expect(result?.streamName).toBe(stream);
             intercepted = true;
             observed();
             await resume;
           }
+
           return result;
         });
       const subscription =
@@ -387,8 +432,10 @@ describe('MongoDB backend through the official client', () => {
               filter: streamNameFilter({ prefixes: [stream] }),
             });
       const caughtUp = once(subscription, 'caughtUp');
+
       try {
         let timer: NodeJS.Timeout | undefined;
+
         try {
           await Promise.race([
             paused,
@@ -413,6 +460,7 @@ describe('MongoDB backend through the official client', () => {
           { event?: { type: string; revision: bigint } },
           void
         >;
+
         expect((await iterator.next()).value?.event?.type).toBe('during-one');
         expect((await iterator.next()).value?.event?.type).toBe('during-two');
         await caughtUp;
@@ -452,14 +500,17 @@ describe('MongoDB backend through the official client', () => {
         url: `127.0.0.1:${port}`,
       },
     });
+
     await other.listen();
     const writer = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+
     await writer.appendToStream(
       'all-cross-a',
       jsonEvent({ type: 'all-history', data: {} }),
     );
     const subscription = client.subscribeToAll({ fromPosition: START });
     const caughtUp = once(subscription, 'caughtUp');
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         {
@@ -469,6 +520,7 @@ describe('MongoDB backend through the official client', () => {
       >;
       const next = async () => {
         let timer: NodeJS.Timeout | undefined;
+
         try {
           return await Promise.race([
             iterator.next(),
@@ -484,10 +536,13 @@ describe('MongoDB backend through the official client', () => {
         }
       };
       const seen: string[] = [];
+
       while (!seen.includes('all-history')) {
         const item = await next();
+
         seen.push(item.value?.event?.type ?? '');
       }
+
       await caughtUp;
       await writer.appendToStream('all-cross-b', [
         jsonEvent({ type: 'all-live-one', data: {} }),
@@ -512,12 +567,16 @@ describe('MongoDB backend through the official client', () => {
       jsonEvent({ type: 'unwanted', data: {} }),
     );
     const types: string[] = [];
+
     for await (const { event } of client.readAll({
       fromPosition: START,
       filter: streamNameFilter({ prefixes: ['filtered-match-'] }),
     })) {
-      if (event) types.push(event.type);
+      if (event) {
+        types.push(event.type);
+      }
     }
+
     expect(types).toEqual(['wanted']);
   });
 
@@ -531,6 +590,7 @@ describe('MongoDB backend through the official client', () => {
       filter: streamNameFilter({ prefixes: ['sub-match-'] }),
     });
     const caughtUp = once(subscription, 'caughtUp');
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         {
@@ -538,6 +598,7 @@ describe('MongoDB backend through the official client', () => {
         },
         void
       >;
+
       expect((await iterator.next()).value?.event?.type).toBe('sub-history');
       await caughtUp;
       await client.appendToStream(
@@ -559,13 +620,16 @@ describe('MongoDB backend through the official client', () => {
 
     beforeEach(async () => {
       const previousOptIn = process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
+
       try {
         process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = 'true';
         backend = new MongoEventStoreService();
       } finally {
-        if (previousOptIn === undefined)
+        if (previousOptIn === undefined) {
           delete process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
-        else process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = previousOptIn;
+        } else {
+          process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = previousOptIn;
+        }
       }
       await backend.onModuleInit();
     });
@@ -576,6 +640,7 @@ describe('MongoDB backend through the official client', () => {
 
     it('scavenges hidden history but preserves the last event and stream revision', async () => {
       const stream = 'mongo-scavenge-retention';
+
       await client.appendToStream(stream, [
         jsonEvent({ type: 'old', data: {} }),
         jsonEvent({ type: 'last', data: {} }),
@@ -583,26 +648,37 @@ describe('MongoDB backend through the official client', () => {
       await client.setStreamMetadata(stream, { truncateBefore: 5 });
       const readAll = async () => {
         const types: string[] = [];
-        for await (const { event } of client.readAll({ fromPosition: START }))
-          if (event?.streamId === stream) types.push(event.type);
+
+        for await (const { event } of client.readAll({ fromPosition: START })) {
+          if (event?.streamId === stream) {
+            types.push(event.type);
+          }
+        }
+
         return types;
       };
+
       expect(await readAll()).toEqual(['old', 'last']);
       expect(backend.startScavenge().scavengeId).toBeTruthy();
       const deadline = Date.now() + 10000;
-      while (Date.now() < deadline && (await readAll()).length !== 1)
+
+      while (Date.now() < deadline && (await readAll()).length !== 1) {
         await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
       expect(await readAll()).toEqual(['last']);
       const result = await client.appendToStream(
         stream,
         jsonEvent({ type: 'next', data: {} }),
         { streamState: 1n },
       );
+
       expect(result.nextExpectedRevision).toBe(2n);
     });
 
     it('scavenges soft-deleted history after recreation but retains the new event', async () => {
       const stream = 'mongo-scavenge-recreated';
+
       await client.appendToStream(stream, [
         jsonEvent({ type: 'old-one', data: {} }),
         jsonEvent({ type: 'old-two', data: {} }),
@@ -617,20 +693,30 @@ describe('MongoDB backend through the official client', () => {
       );
       const readAll = async () => {
         const types: string[] = [];
-        for await (const { event } of client.readAll({ fromPosition: START }))
-          if (event?.streamId === stream) types.push(event.type);
+
+        for await (const { event } of client.readAll({ fromPosition: START })) {
+          if (event?.streamId === stream) {
+            types.push(event.type);
+          }
+        }
+
         return types;
       };
+
       expect(await readAll()).toEqual(['old-one', 'old-two', 'new']);
       backend.startScavenge();
       const deadline = Date.now() + 10000;
-      while (Date.now() < deadline && (await readAll()).length !== 1)
+
+      while (Date.now() < deadline && (await readAll()).length !== 1) {
         await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
       expect(await readAll()).toEqual(['new']);
     });
 
     it('serializes a concurrent metadata update against a scavenge snapshot', async () => {
       const stream = 'mongo-scavenge-policy-race';
+
       await client.appendToStream(stream, [
         jsonEvent({ type: 'one', data: {} }),
         jsonEvent({ type: 'two', data: {} }),
@@ -650,6 +736,7 @@ describe('MongoDB backend through the official client', () => {
             filter,
             options,
           )) as Document | null;
+
           if (
             this.collectionName === 'retention' &&
             filter._id === stream &&
@@ -659,9 +746,11 @@ describe('MongoDB backend through the official client', () => {
             observed();
             await resume;
           }
+
           return result;
         });
       let timer: NodeJS.Timeout | undefined;
+
       try {
         backend.startScavenge();
         await Promise.race([
@@ -679,13 +768,19 @@ describe('MongoDB backend through the official client', () => {
           .then(() => {
             completed = true;
           });
+
         await new Promise((resolve) => setTimeout(resolve, 150));
         expect(completed).toBe(false);
         release();
         await update;
         const types: string[] = [];
-        for await (const { event } of client.readAll({ fromPosition: START }))
-          if (event?.streamId === stream) types.push(event.type);
+
+        for await (const { event } of client.readAll({ fromPosition: START })) {
+          if (event?.streamId === stream) {
+            types.push(event.type);
+          }
+        }
+
         expect(types).toEqual(['one', 'two']);
       } finally {
         clearTimeout(timer);
@@ -697,6 +792,7 @@ describe('MongoDB backend through the official client', () => {
 
   it('applies metadata maxCount without removing events from $all', async () => {
     const stream = 'mongo-retention-count';
+
     await client.appendToStream(stream, [
       jsonEvent({ type: 'count-one', data: {} }),
       jsonEvent({ type: 'count-two', data: {} }),
@@ -705,17 +801,28 @@ describe('MongoDB backend through the official client', () => {
     await client.setStreamMetadata(stream, { maxCount: 2 });
     expect((await client.getStreamMetadata(stream)).metadata?.maxCount).toBe(2);
     const visible: string[] = [];
-    for await (const { event } of client.readStream(stream))
-      if (event) visible.push(event.type);
+
+    for await (const { event } of client.readStream(stream)) {
+      if (event) {
+        visible.push(event.type);
+      }
+    }
+
     expect(visible).toEqual(['count-two', 'count-three']);
     const all: string[] = [];
-    for await (const { event } of client.readAll({ fromPosition: START }))
-      if (event?.streamId === stream) all.push(event.type);
+
+    for await (const { event } of client.readAll({ fromPosition: START })) {
+      if (event?.streamId === stream) {
+        all.push(event.type);
+      }
+    }
+
     expect(all).toEqual(['count-one', 'count-two', 'count-three']);
   });
 
   it('applies and replaces truncateBefore and maxAge policies without changing $all', async () => {
     const stream = 'mongo-retention-policy';
+
     await client.appendToStream(stream, [
       jsonEvent({ type: 'old-one', data: {} }),
       jsonEvent({ type: 'old-two', data: {} }),
@@ -724,10 +831,16 @@ describe('MongoDB backend through the official client', () => {
     await client.setStreamMetadata(stream, { truncateBefore: 2 });
     const read = async () => {
       const types: string[] = [];
-      for await (const { event } of client.readStream(stream))
-        if (event) types.push(event.type);
+
+      for await (const { event } of client.readStream(stream)) {
+        if (event) {
+          types.push(event.type);
+        }
+      }
+
       return types;
     };
+
     expect(await read()).toEqual(['old-three']);
     await client.setStreamMetadata(stream, { maxAge: 1 });
     expect(await read()).toEqual(['old-one', 'old-two', 'old-three']);
@@ -735,13 +848,19 @@ describe('MongoDB backend through the official client', () => {
     await client.appendToStream(stream, jsonEvent({ type: 'fresh', data: {} }));
     expect(await read()).toEqual(['fresh']);
     const all: string[] = [];
-    for await (const { event } of client.readAll({ fromPosition: START }))
-      if (event?.streamId === stream) all.push(event.type);
+
+    for await (const { event } of client.readAll({ fromPosition: START })) {
+      if (event?.streamId === stream) {
+        all.push(event.type);
+      }
+    }
+
     expect(all).toEqual(['old-one', 'old-two', 'old-three', 'fresh']);
   });
 
   it('serializes competing metadata writes with the same expected revision', async () => {
     const stream = 'mongo-retention-race';
+
     await client.setStreamMetadata(stream, { maxCount: 1 });
     const results = await Promise.allSettled([
       client.appendToStream(
@@ -755,6 +874,7 @@ describe('MongoDB backend through the official client', () => {
         { streamState: 0n },
       ),
     ]);
+
     expect(
       results.filter((result) => result.status === 'fulfilled'),
     ).toHaveLength(1);
@@ -771,26 +891,35 @@ describe('MongoDB backend through the official client', () => {
       'all-first',
       jsonEvent({ type: 'all-one', data: {} }),
     );
+
     await client.appendToStream(
       'all-second',
       jsonEvent({ type: 'all-two', data: {} }),
     );
     const forward: string[] = [];
+
     for await (const { event } of client.readAll({
       fromPosition: first.position!,
       maxCount: 2,
     })) {
-      if (event) forward.push(event.type);
+      if (event) {
+        forward.push(event.type);
+      }
     }
+
     expect(forward).toEqual(['all-one', 'all-two']);
     const backward: string[] = [];
+
     for await (const { event } of client.readAll({
       fromPosition: END,
       direction: BACKWARDS,
       maxCount: 2,
     })) {
-      if (event) backward.push(event.type);
+      if (event) {
+        backward.push(event.type);
+      }
     }
+
     expect(backward).toEqual(['all-two', 'all-one']);
   });
 
@@ -801,25 +930,34 @@ describe('MongoDB backend through the official client', () => {
       jsonEvent({ type: 'ordinary', data: { value: 1 } }),
     );
     const named: string[] = [];
+
     for await (const { event } of client.readStream(stream, {
       resolveLinkTos: true,
     })) {
-      if (event) named.push(event.type);
+      if (event) {
+        named.push(event.type);
+      }
     }
+
     const all: string[] = [];
+
     for await (const { event } of client.readAll({
       fromPosition: appended.position!,
       maxCount: 1,
       resolveLinkTos: true,
     })) {
-      if (event) all.push(event.type);
+      if (event) {
+        all.push(event.type);
+      }
     }
+
     expect(named).toEqual(['ordinary']);
     expect(all).toEqual(['ordinary']);
   });
 
   it('does not emit a tombstone as a normal event during a subscription race', async () => {
     const stream = 'mongo-subscribe-tombstone-race';
+
     await client.appendToStream(stream, jsonEvent({ type: 'old', data: {} }));
     let release!: () => void;
     let observed!: () => void;
@@ -837,6 +975,7 @@ describe('MongoDB backend through the official client', () => {
           filter,
           options,
         )) as Document | null;
+
         if (
           this.collectionName === 'streams' &&
           filter._id === stream &&
@@ -846,11 +985,13 @@ describe('MongoDB backend through the official client', () => {
           observed();
           await resume;
         }
+
         return result;
       });
     const subscription = client.subscribeToStream(stream, {
       fromRevision: START,
     });
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         {
@@ -859,6 +1000,7 @@ describe('MongoDB backend through the official client', () => {
         void
       >;
       const first = iterator.next();
+
       await paused;
       await client.tombstoneStream(stream);
       release();
@@ -873,6 +1015,7 @@ describe('MongoDB backend through the official client', () => {
 
   it('reads one snapshot across a concurrent delete and recreation', async () => {
     const stream = 'mongo-read-delete-snapshot';
+
     await client.appendToStream(stream, jsonEvent({ type: 'old', data: {} }));
     let release!: () => void;
     let observed!: () => void;
@@ -890,6 +1033,7 @@ describe('MongoDB backend through the official client', () => {
           filter,
           options,
         )) as Document | null;
+
         if (
           this.collectionName === 'streams' &&
           filter._id === stream &&
@@ -899,15 +1043,23 @@ describe('MongoDB backend through the official client', () => {
           observed();
           await resume;
         }
+
         return result;
       });
+
     try {
       const reading = (async () => {
         const types: string[] = [];
-        for await (const { event } of client.readStream(stream))
-          if (event) types.push(event.type);
+
+        for await (const { event } of client.readStream(stream)) {
+          if (event) {
+            types.push(event.type);
+          }
+        }
+
         return types;
       })();
+
       await paused;
       await client.deleteStream(stream);
       await client.appendToStream(stream, jsonEvent({ type: 'new', data: {} }));
@@ -921,25 +1073,32 @@ describe('MongoDB backend through the official client', () => {
 
   it('soft deletes and recreates a stream without exposing old events', async () => {
     const stream = 'mongo-soft-delete';
+
     await client.appendToStream(stream, jsonEvent({ type: 'old', data: {} }));
     await client.deleteStream(stream);
     await client.appendToStream(stream, jsonEvent({ type: 'new', data: {} }), {
       streamState: NO_STREAM,
     });
     const types: string[] = [];
+
     for await (const { event } of client.readStream(stream)) {
-      if (event) types.push(event.type);
+      if (event) {
+        types.push(event.type);
+      }
     }
+
     expect(types).toEqual(['new']);
   });
 
   it('does not replay deleted events when subscribing before recreation', async () => {
     const stream = 'mongo-subscribe-while-deleted';
+
     await client.appendToStream(stream, jsonEvent({ type: 'old', data: {} }));
     await client.deleteStream(stream);
     const subscription = client.subscribeToStream(stream, {
       fromRevision: START,
     });
+
     try {
       const caughtUp = once(subscription, 'caughtUp');
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
@@ -949,6 +1108,7 @@ describe('MongoDB backend through the official client', () => {
         void
       >;
       const next = iterator.next();
+
       await caughtUp;
       await client.appendToStream(stream, jsonEvent({ type: 'new', data: {} }));
       expect((await next).value).toMatchObject({ event: { type: 'new' } });
@@ -959,14 +1119,17 @@ describe('MongoDB backend through the official client', () => {
 
   it('starts a recreated stream subscription at its visible events', async () => {
     const stream = 'mongo-recreated-subscription';
+
     await client.appendToStream(stream, jsonEvent({ type: 'old', data: {} }));
     await client.deleteStream(stream);
     await client.appendToStream(stream, jsonEvent({ type: 'new', data: {} }));
     const subscription = client.subscribeToStream(stream, {
       fromRevision: START,
     });
+
     try {
       const result = await subscription[Symbol.asyncIterator]().next();
+
       expect(result.value).toMatchObject({ event: { type: 'new' } });
     } finally {
       await subscription.unsubscribe();
@@ -975,6 +1138,7 @@ describe('MongoDB backend through the official client', () => {
 
   it('tombstones a stream and rejects subsequent appends', async () => {
     const stream = 'mongo-tombstone';
+
     await client.appendToStream(
       stream,
       jsonEvent({ type: 'before', data: {} }),
@@ -984,9 +1148,13 @@ describe('MongoDB backend through the official client', () => {
       client.appendToStream(stream, jsonEvent({ type: 'after', data: {} })),
     ).rejects.toBeInstanceOf(StreamDeletedError);
     const types: string[] = [];
+
     for await (const { event } of client.readAll({ fromPosition: START })) {
-      if (event?.streamId === stream) types.push(event.type);
+      if (event?.streamId === stream) {
+        types.push(event.type);
+      }
     }
+
     expect(types).toEqual(['before', '$streamDeleted']);
   });
 
@@ -994,6 +1162,7 @@ describe('MongoDB backend through the official client', () => {
     'rejects stale expected revisions on %s without changing the stream',
     async (operation) => {
       const stream = `mongo-stale-${operation}`;
+
       await client.appendToStream(stream, [
         jsonEvent({ type: 'one', data: {} }),
         jsonEvent({ type: 'two', data: {} }),
@@ -1004,8 +1173,13 @@ describe('MongoDB backend through the official client', () => {
           : client.tombstoneStream(stream, { expectedRevision: 0n }),
       ).rejects.toBeInstanceOf(WrongExpectedVersionError);
       const types: string[] = [];
-      for await (const { event } of client.readStream(stream))
-        if (event) types.push(event.type);
+
+      for await (const { event } of client.readStream(stream)) {
+        if (event) {
+          types.push(event.type);
+        }
+      }
+
       expect(types).toEqual(['one', 'two']);
     },
   );
@@ -1015,6 +1189,7 @@ describe('MongoDB backend through the official client', () => {
     async (operation) => {
       for (let n = 0; n < 4; n++) {
         const stream = `mongo-race-${operation}-${n}`;
+
         await client.appendToStream(
           stream,
           jsonEvent({ type: 'initial', data: {} }),
@@ -1029,6 +1204,7 @@ describe('MongoDB backend through the official client', () => {
             { streamState: 0n },
           ),
         ]);
+
         expect(
           results.filter((result) => result.status === 'fulfilled'),
         ).toHaveLength(1);
@@ -1049,6 +1225,7 @@ describe('MongoDB backend through the official client', () => {
         ),
       ),
     );
+
     expect(
       results.filter((result) => result.status === 'fulfilled'),
     ).toHaveLength(1);
@@ -1056,18 +1233,23 @@ describe('MongoDB backend through the official client', () => {
       results.filter((result) => result.status === 'rejected'),
     ).toHaveLength(7);
     const events: unknown[] = [];
-    for await (const event of client.readStream('mongo-race'))
+
+    for await (const event of client.readStream('mongo-race')) {
       events.push(event);
+    }
+
     expect(events).toHaveLength(1);
   });
 
   it('rolls back a tombstone when the global counter exceeds safe precision', async () => {
     const mongo = new MongoClient(process.env.MONGODB_URI!);
+
     await mongo.connect();
     const counters = mongo
       .db(process.env.MONGODB_DATABASE)
       .collection('counters');
     const original = await counters.findOne({ _id: 'global' } as Document);
+
     try {
       await counters.updateOne(
         { _id: 'global' } as Document,
@@ -1078,11 +1260,15 @@ describe('MongoDB backend through the official client', () => {
         client.tombstoneStream('mongo-counter-overflow', { deadline: 2000 }),
       ).rejects.toThrow(/safe integer/i);
       const counter = await counters.findOne({ _id: 'global' } as Document);
+
       expect(String(counter?.value)).toBe('9007199254740991');
     } finally {
-      if (original)
+      if (original) {
         await counters.replaceOne({ _id: 'global' } as Document, original);
-      else await counters.deleteOne({ _id: 'global' } as Document);
+      } else {
+        await counters.deleteOne({ _id: 'global' } as Document);
+      }
+
       await mongo.close();
     }
   });
@@ -1095,11 +1281,13 @@ describe('MongoDB backend through the official client', () => {
         void _event;
       }
     };
+
     await expect(read()).rejects.toThrow(/safe integer/i);
   });
 
   it('rejects an unsafe stream read revision rather than rounding it', async () => {
     const stream = 'mongo-unsafe-read';
+
     await client.appendToStream(stream, jsonEvent({ type: 'one', data: {} }));
     const read = async () => {
       for await (const _event of client.readStream(stream, {
@@ -1108,6 +1296,7 @@ describe('MongoDB backend through the official client', () => {
         void _event;
       }
     };
+
     await expect(read()).rejects.toThrow(/safe integer/i);
   });
 
@@ -1120,8 +1309,10 @@ describe('MongoDB backend through the official client', () => {
       .withWaitStrategy(Wait.forListeningPorts())
       .start();
     const referenceClient = KurrentDBClient.connectionString`kurrentdb://${reference.getHost()}:${reference.getMappedPort(2113)}?tls=false`;
+
     try {
       const event = jsonEvent({ type: 'retry', data: { n: 1 } });
+
       for (const target of [referenceClient, client]) {
         const stream = 'exact-no-stream-retry';
         const first = await target.appendToStream(stream, event, {
@@ -1132,20 +1323,31 @@ describe('MongoDB backend through the official client', () => {
           streamState: NO_STREAM,
           deadline: 10000,
         });
+
         expect(retry.nextExpectedRevision).toBe(first.nextExpectedRevision);
         const events: string[] = [];
-        for await (const { event: stored } of target.readStream(stream))
-          if (stored) events.push(stored.id);
+
+        for await (const { event: stored } of target.readStream(stream)) {
+          if (stored) {
+            events.push(stored.id);
+          }
+        }
+
         expect(events).toEqual([event.id]);
         await target.appendToStream('same-id-another-stream', event, {
           streamState: NO_STREAM,
           deadline: 3000,
         });
         const otherIds: string[] = [];
+
         for await (const { event: stored } of target.readStream(
           'same-id-another-stream',
-        ))
-          if (stored) otherIds.push(stored.id);
+        )) {
+          if (stored) {
+            otherIds.push(stored.id);
+          }
+        }
+
         expect(otherIds).toEqual([event.id]);
       }
     } finally {
@@ -1160,6 +1362,7 @@ describe('MongoDB backend through the official client', () => {
     const first = await client.appendToStream(stream, event, {
       streamState: NO_STREAM,
     });
+
     await expect(
       client.appendToStream(
         stream,
@@ -1173,6 +1376,7 @@ describe('MongoDB backend through the official client', () => {
     const retry = await client.appendToStream(stream, event, {
       streamState: NO_STREAM,
     });
+
     expect(retry.position).toEqual(first.position);
     expect(retry.nextExpectedRevision).toBe(first.nextExpectedRevision);
     const next = await client.appendToStream(
@@ -1180,11 +1384,17 @@ describe('MongoDB backend through the official client', () => {
       jsonEvent({ type: 'next', data: {} }),
       { streamState: 0n },
     );
+
     expect(next.position!.commit).toBe(first.position!.commit + 4n);
     expect(next.position!.prepare).toBe(next.position!.commit);
     const types: string[] = [];
-    for await (const { event: stored } of client.readStream(stream))
-      if (stored) types.push(stored.type);
+
+    for await (const { event: stored } of client.readStream(stream)) {
+      if (stored) {
+        types.push(stored.type);
+      }
+    }
+
     expect(types).toEqual(['first', 'next']);
   });
 
@@ -1192,6 +1402,7 @@ describe('MongoDB backend through the official client', () => {
     const first = jsonEvent({ type: 'one', data: {} });
     const second = jsonEvent({ type: 'two', data: {} });
     const stream = 'retry-distinct-batches';
+
     await client.appendToStream(stream, first, { streamState: NO_STREAM });
     await client.appendToStream(stream, second);
     await expect(
@@ -1203,6 +1414,7 @@ describe('MongoDB backend through the official client', () => {
 
   it('rejects a retry that reuses an event ID with different content', async () => {
     const original = jsonEvent({ type: 'original', data: { n: 1 } });
+
     await client.appendToStream('retry-changed-content', original, {
       streamState: NO_STREAM,
     });
@@ -1211,6 +1423,7 @@ describe('MongoDB backend through the official client', () => {
       type: 'original',
       data: { n: 2 },
     });
+
     await expect(
       client.appendToStream('retry-changed-content', changed, {
         streamState: NO_STREAM,
@@ -1220,6 +1433,7 @@ describe('MongoDB backend through the official client', () => {
 
   it('atomically appends, reads and rejects a stale expected revision', async () => {
     const stream = 'mongo-test';
+
     await client.appendToStream(
       stream,
       [
@@ -1229,9 +1443,13 @@ describe('MongoDB backend through the official client', () => {
       { streamState: NO_STREAM },
     );
     const types: string[] = [];
+
     for await (const { event } of client.readStream(stream)) {
-      if (event) types.push(event.type);
+      if (event) {
+        types.push(event.type);
+      }
     }
+
     expect(types).toEqual(['one', 'two']);
     await expect(
       client.appendToStream(stream, jsonEvent({ type: 'stale', data: {} }), {

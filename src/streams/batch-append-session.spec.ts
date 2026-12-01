@@ -28,6 +28,7 @@ class FakeBatchAppendCall extends EventEmitter {
   ): void {
     if (this.writeError) {
       callback(this.writeError);
+
       return;
     }
 
@@ -117,6 +118,7 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const request = createBatchAppendRequest('bad-name', 'event', true);
+
     request.options!.streamIdentifier!.streamName = { byteLength: 5 } as never;
     request.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     expect(() => session.onData(request)).not.toThrow();
@@ -133,33 +135,44 @@ describe('BatchAppendSession', () => {
         (id) => id?.string ?? '',
         (e) => e as Error,
       );
+
       sessions.push(session);
+
       return session;
     };
+
     for (let i = 0; i < 4; i++) {
       const request = createBatchAppendRequest(String(i), 'event', false);
+
       request.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
       make().onData(request);
     }
+
     const probe = make();
+
     spy.mockClear();
     probe.onData(createBatchAppendRequest('probe', 'event', false));
     const remaining = spy.mock.calls[1][1];
+
     probe.onClose();
     const filler = createBatchAppendRequest('filler', 'event', false);
+
     filler.options!.streamIdentifier!.streamName = new Uint8Array(1);
     filler.proposedMessages[0].customMetadata = new Uint8Array(0);
     filler.proposedMessages[0].data = new Uint8Array(0);
     const overhead = sizing.requestSize(filler, Infinity, true);
+
     filler.proposedMessages[0].data = new Uint8Array(
       remaining - overhead - 512,
     );
     const fillSession = make();
+
     fillSession.onData(filler);
     expect(fillSession['pendingMessages'].size).toBe(1);
     const call = new FakeBatchAppendCall();
     const rejectedSession = make(call);
     const rejected = createBatchAppendRequest('rejected', 'event', true);
+
     rejected.options!.streamIdentifier!.streamName = new Uint8Array(4096);
     rejected.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     rejectedSession.onData(rejected);
@@ -178,10 +191,13 @@ describe('BatchAppendSession', () => {
         (id) => id?.string ?? '',
         (e) => e as Error,
       );
+
       spy.mockClear();
       peer.onData(createBatchAppendRequest('probe', 'event', false));
       const limit = spy.mock.calls[1][1];
+
       peer.onClose();
+
       return limit;
     };
     const baseline = probe();
@@ -191,6 +207,7 @@ describe('BatchAppendSession', () => {
       jest.spyOn(call, 'write').mockImplementation((_response, callback) => {
         callbacks.push(callback);
       });
+
       return new BatchAppendSession(
         call as never,
         async () => {},
@@ -199,19 +216,23 @@ describe('BatchAppendSession', () => {
       );
     });
     const payload = Buffer.alloc(17 * 1024 * 1024);
+
     for (const session of sessions) {
       for (let i = 0; i < 64; i++) {
         const request = createBatchAppendRequest(String(i), 'event', true);
+
         request.options!.streamIdentifier!.streamName = new Uint8Array(4096);
         request.proposedMessages[0].data = payload;
         session.onData(request);
       }
     }
+
     await flushAsyncWork();
     expect(callbacks).toHaveLength(2);
     expect(baseline - probe()).toBeGreaterThan(128 * 4096);
     sessions.forEach((session) => session.onClose());
     const afterClose = probe();
+
     expect(baseline - afterClose).toBeGreaterThanOrEqual(2 * 4096);
     expect(baseline - afterClose).toBeLessThan(128 * 4096);
     callbacks.forEach((callback) => callback(null));
@@ -224,6 +245,7 @@ describe('BatchAppendSession', () => {
     const spy = jest.spyOn(sizing, 'requestSize');
     const call = new FakeBatchAppendCall();
     let finish!: (error?: Error | null) => void;
+
     jest.spyOn(call, 'write').mockImplementation((_response, callback) => {
       finish = callback;
     });
@@ -240,14 +262,18 @@ describe('BatchAppendSession', () => {
         (id) => id?.string ?? '',
         (e) => e as Error,
       );
+
       spy.mockClear();
       peer.onData(createBatchAppendRequest('probe', 'event', false));
       const limit = spy.mock.calls[1][1];
+
       peer.onClose();
+
       return limit;
     };
     const baseline = probe();
     const request = createBatchAppendRequest('oversized', 'event', true);
+
     request.options!.streamIdentifier!.streamName = new Uint8Array(4096);
     request.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     session.onData(request);
@@ -274,9 +300,11 @@ describe('BatchAppendSession', () => {
     );
     const id = '00000000-0000-0001-0000-000000000002';
     const rejected = createBatchAppendRequest(id, 'large', false);
+
     rejected.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     session.onData(rejected);
     const alias = createBatchAppendRequest(id, 'late', true);
+
     alias.correlationId = {
       structured: { mostSignificantBits: 1, leastSignificantBits: 2 },
     };
@@ -309,8 +337,10 @@ describe('BatchAppendSession', () => {
       (e) => e as Error,
     );
     const id = '00000000-0000-0001-0000-000000000002';
+
     session.onData(createBatchAppendRequest(id, 'first', true));
     const alias = createBatchAppendRequest(id, 'duplicate', true);
+
     alias.correlationId = {
       structured: { mostSignificantBits: 1, leastSignificantBits: 2 },
     };
@@ -332,6 +362,7 @@ describe('BatchAppendSession', () => {
       (e) => e as Error,
     );
     const request = createBatchAppendRequest('not-a-uuid', 'event', true);
+
     session.onData(request);
     expect(call.destroyed).toBe(true);
     expect(handler).not.toHaveBeenCalled();
@@ -343,6 +374,7 @@ describe('BatchAppendSession', () => {
       ({
         structured: { mostSignificantBits: most, leastSignificantBits: least },
       }) as never;
+
     expect(
       correlationKey(
         structured(
@@ -359,6 +391,7 @@ describe('BatchAppendSession', () => {
     expect(correlationKey(structured(-1, -9223372036854775808n))).toBe(
       correlationKey({ string: 'ffffffff-ffff-ffff-8000-000000000000' }),
     );
+
     for (const bad of [
       undefined,
       {},
@@ -386,9 +419,11 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     session.onData(createBatchAppendRequest('peer', 'first', false));
     session.onData(createBatchAppendRequest('bad', 'first', false));
     const overflow = createBatchAppendRequest('bad', 'overflow', false);
+
     overflow.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     session.onData(overflow);
     session.onData(createBatchAppendRequest('bad', 'late-final', true));
@@ -415,16 +450,20 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const large = Buffer.alloc(17 * 1024 * 1024);
+
     for (let i = 0; i < 64; i++) {
       const request = createBatchAppendRequest(String(i), 'event', false);
+
       request.proposedMessages[0].data = large;
       session.onData(request);
       await flushAsyncWork();
     }
+
     expect(call.writes).toHaveLength(64);
     session.onData(createBatchAppendRequest('0', 'late', true));
     expect(call.ended).toBe(false);
     const extra = createBatchAppendRequest('extra', 'event', false);
+
     extra.proposedMessages[0].data = large;
     session.onData(extra);
     expect(call.ended).toBe(true);
@@ -442,8 +481,10 @@ describe('BatchAppendSession', () => {
         (id) => id?.string ?? '',
         (error) => error as Error,
       );
+
       session.onData(createBatchAppendRequest('bad', 'first', false));
       const overflow = createBatchAppendRequest('bad', 'large', false);
+
       overflow.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
       session.onData(overflow);
       jest.advanceTimersByTime(60_000);
@@ -468,6 +509,7 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     session.onData(createBatchAppendRequest('active', 'first', true));
     session.onData(createBatchAppendRequest('active', 'duplicate', true));
     expect(call.ended).toBe(true);
@@ -491,10 +533,12 @@ describe('BatchAppendSession', () => {
     );
     const other = createBatchAppendRequest('other', 'event', false);
     const first = createBatchAppendRequest('rejected', 'event', false);
+
     first.proposedMessages[0].data = Buffer.alloc(8 * 1024 * 1024);
     session.onData(other);
     session.onData(first);
     const final = createBatchAppendRequest('rejected', 'event', true);
+
     final.options = undefined;
     final.proposedMessages[0].data = Buffer.alloc(9 * 1024 * 1024);
     session.onData(final);
@@ -521,6 +565,7 @@ describe('BatchAppendSession', () => {
   it('waits for a correlated rejection write before ending input', async () => {
     const call = new FakeBatchAppendCall();
     let finishWrite!: (error?: Error | null) => void;
+
     jest.spyOn(call, 'write').mockImplementation((_response, callback) => {
       finishWrite = callback;
     });
@@ -531,6 +576,7 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const request = createBatchAppendRequest('oversized', 'event', true);
+
     request.proposedMessages[0].data = Buffer.alloc(17 * 1024 * 1024);
     session.onData(request);
     session.onEnd();
@@ -550,11 +596,14 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const large = Buffer.alloc(17 * 1024 * 1024);
+
     for (let i = 0; i < 65; i++) {
       const request = createBatchAppendRequest(String(i), 'event', true);
+
       request.proposedMessages[0].data = large;
       session.onData(request);
     }
+
     expect(call.ended).toBe(true);
   });
 
@@ -568,6 +617,7 @@ describe('BatchAppendSession', () => {
         (id) => id?.string ?? '',
         (error) => error as Error,
       );
+
       session.onData(createBatchAppendRequest('abandoned', 'event', false));
       jest.advanceTimersByTime(30_000);
       expect(call.ended).toBe(true);
@@ -584,7 +634,10 @@ describe('BatchAppendSession', () => {
         new BatchAppendSession(
           call as never,
           (_group, _respond, _started, retainUntil) => {
-            if (index === 0) retainUntil(cleanup.promise);
+            if (index === 0) {
+              retainUntil(cleanup.promise);
+            }
+
             return Promise.resolve();
           },
           (id) => id?.string ?? '',
@@ -592,25 +645,33 @@ describe('BatchAppendSession', () => {
         ),
     );
     const shared = Buffer.alloc(15 * 1024 * 1024);
+
     for (let i = 0; i < 2; i++) {
       const request = createBatchAppendRequest(String(i), 'event', i === 0);
+
       request.proposedMessages[0].data = shared.subarray(0, 1);
       sessions[i].onData(request);
     }
+
     sessions[0].onClose();
     sessions[1].onClose();
     await flushAsyncWork();
+
     for (let i = 2; i < 5; i++) {
       const request = createBatchAppendRequest(String(i), 'event', false);
+
       request.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
       sessions[i].onData(request);
     }
+
     const sharedAgain = createBatchAppendRequest('shared', 'event', false);
+
     sharedAgain.proposedMessages[0].data = shared.subarray(0, 1);
     sessions[7].onData(sharedAgain);
     expect(calls[7].ended).toBe(false);
     sessions[7].onClose();
     const overflow = createBatchAppendRequest('overflow', 'event', false);
+
     overflow.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
     sessions[5].onData(overflow);
     expect(calls[4].ended).toBe(false);
@@ -619,6 +680,7 @@ describe('BatchAppendSession', () => {
     cleanup.resolve();
     await flushAsyncWork();
     const replacement = createBatchAppendRequest('replacement', 'event', false);
+
     replacement.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
     sessions[6].onData(replacement);
     expect(calls[6].ended).toBe(false);
@@ -635,16 +697,20 @@ describe('BatchAppendSession', () => {
           (error) => error as Error,
         ),
     );
+
     for (let i = 0; i < 5; i++) {
       const request = createBatchAppendRequest(String(i), 'event', false);
+
       request.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
       sessions[i].onData(request);
     }
+
     expect(calls[3].ended).toBe(false);
     expect(calls[4].ended).toBe(false);
     expect(sessions[4]['pendingMessages'].size).toBe(0);
     sessions[0].onClose();
     const request = createBatchAppendRequest('replacement', 'event', false);
+
     request.proposedMessages[0].data = Buffer.alloc(15 * 1024 * 1024);
     sessions[5].onData(request);
     expect(calls[5].ended).toBe(false);
@@ -661,6 +727,7 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const request = createBatchAppendRequest('a', 'event', false);
+
     request.correlationId = undefined;
     expect(() => session.onData(request)).not.toThrow();
     expect(call.destroyed).toBe(true);
@@ -675,9 +742,11 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     for (let i = 0; i < 200; i++) {
       session.onData(createBatchAppendRequest(String(i), 'event', false));
     }
+
     expect(call.ended).toBe(true);
     expect(handleGroup).not.toHaveBeenCalled();
   });
@@ -690,11 +759,14 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     for (const id of ['a', 'b', 'c']) {
       const request = createBatchAppendRequest(id, 'event', false);
+
       request.proposedMessages[0].data = Buffer.alloc(6 * 1024 * 1024);
       session.onData(request);
     }
+
     expect(call.ended).toBe(false);
     expect(session['pendingMessages'].size).toBe(2);
     session.onClose();
@@ -710,19 +782,23 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const shared = Buffer.alloc(10 * 1024 * 1024);
+
     for (const [id, final] of [
       ['a', false],
       ['a', true],
       ['b', false],
     ] as const) {
       const request = createBatchAppendRequest(id, 'event', final);
+
       request.proposedMessages[0].data = shared.subarray(0, 1);
       session.onData(request);
     }
+
     expect(call.ended).toBe(false);
     held.resolve();
     await flushAsyncWork();
     const request = createBatchAppendRequest('c', 'event', false);
+
     request.proposedMessages[0].data = Buffer.alloc(7 * 1024 * 1024);
     session.onData(request);
     expect(call.ended).toBe(false);
@@ -741,14 +817,17 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const shared = Buffer.alloc(8 * 1024 * 1024);
+
     for (const [id, final] of [
       ['active', true],
       ['pending', false],
     ] as const) {
       const request = createBatchAppendRequest(id, 'event', final);
+
       request.proposedMessages[0].data = shared.subarray(0, 1);
       session.onData(request);
     }
+
     session.onClose();
     expect(session['retainedBytes']).toBeGreaterThanOrEqual(shared.byteLength);
     held.resolve();
@@ -766,6 +845,7 @@ describe('BatchAppendSession', () => {
       (error) => error as Error,
     );
     const request = createBatchAppendRequest('a', 'event', false);
+
     request.proposedMessages[0].data = Buffer.alloc(20 * 1024 * 1024).subarray(
       0,
       1,
@@ -784,8 +864,10 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     for (let i = 0; i < 101; i++) {
       const request = createBatchAppendRequest('a', 'event', false);
+
       request.proposedMessages = Array.from({ length: 100 }, () => ({
         ...request.proposedMessages[0],
         id: { ...request.proposedMessages[0].id },
@@ -794,8 +876,12 @@ describe('BatchAppendSession', () => {
         customMetadata: Buffer.alloc(0),
       }));
       session.onData(request);
-      if (i < 100) expect(call.ended).toBe(false);
+
+      if (i < 100) {
+        expect(call.ended).toBe(false);
+      }
     }
+
     expect(call.ended).toBe(false);
     expect(session['retainedEvents']).toBe(0);
     session.onClose();
@@ -810,9 +896,11 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     for (let i = 0; i < 65; i++) {
       session.onData(createBatchAppendRequest(String(i), 'event', true));
     }
+
     await flushAsyncWork();
     expect(call.ended).toBe(false);
     expect(call.writes).toHaveLength(1);
@@ -833,6 +921,7 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     session.onData(createBatchAppendRequest('a', 'event', false));
     session.onError(new Error('cancelled'));
     expect(session['retainedBytes']).toBe(0);
@@ -849,6 +938,7 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     session.onData(createBatchAppendRequest('active', 'event', true));
     session.onData(createBatchAppendRequest('pending', 'event', false));
     session.onEnd();
@@ -864,10 +954,12 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     for (let i = 0; i < 100; i++) {
       session.onData(createBatchAppendRequest(String(i), 'event', true));
       await flushAsyncWork();
     }
+
     expect(call.destroyed).toBe(false);
     expect(session['retainedBytes']).toBe(0);
     expect(session['retainedEvents']).toBe(0);
@@ -883,6 +975,7 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (error) => error as Error,
     );
+
     session.onData(createBatchAppendRequest('pending', 'event', false));
     expect(() =>
       session.onData(createBatchAppendRequest('active', 'event', true)),

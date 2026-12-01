@@ -23,8 +23,10 @@ export function parseMetadataPolicyUpdate(
     StreamRetentionPolicy,
     'currentGeneration' | 'currentRevision' | 'deletedAt'
   > | null = null;
+
   for (const message of proposedMessages) {
     const metadata = message.metadata ?? {};
+
     if (
       metadata.type !== '$metadata' ||
       metadata['content-type'] !== 'application/json'
@@ -33,6 +35,7 @@ export function parseMetadataPolicyUpdate(
     }
 
     const payload = parseJsonPayload(message.data);
+
     policy = {
       maxAge: readMetadataInteger(payload, '$maxAge'),
       maxCount: readMetadataInteger(payload, '$maxCount'),
@@ -117,6 +120,7 @@ function parseJsonPayload(
   }
 
   const parsed: unknown = JSON.parse(Buffer.from(data).toString('utf8'));
+
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('Stream metadata payload must be a JSON object.');
   }
@@ -129,6 +133,7 @@ function readMetadataInteger(
   key: string,
 ): number | null {
   const value = payload[key];
+
   if (value === undefined || value === null) {
     return null;
   }

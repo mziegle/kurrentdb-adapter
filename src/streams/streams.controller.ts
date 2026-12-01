@@ -74,6 +74,7 @@ export class StreamsController {
       },
     });
     const operation = this.stats.startOperation('read');
+
     return new Observable<ReadResp>((subscriber) => {
       let cancelled = false;
       let completed = false;
@@ -107,6 +108,7 @@ export class StreamsController {
           }
 
           const responses = await this.eventStore.read(request);
+
           appLogger.debug(
             {
               event: 'grpc_response',
@@ -116,6 +118,7 @@ export class StreamsController {
             },
             'gRPC Streams.Read resolved',
           );
+
           for (const response of responses) {
             subscriber.next(response);
           }
@@ -125,6 +128,7 @@ export class StreamsController {
           subscriber.complete();
         } catch (error: unknown) {
           operation.failed();
+
           if (!cancelled) {
             subscriber.error(new RpcException(this.mapServiceError(error)));
           }
@@ -135,6 +139,7 @@ export class StreamsController {
         if (cancelled && !completed) {
           operation.failed();
         }
+
         cancelled = true;
         call?.off('cancelled', cancelHandler);
       };
@@ -143,6 +148,7 @@ export class StreamsController {
 
   private summarizeReadRequest(request: ReadReq): string {
     const options = request.options;
+
     if (!options) {
       return 'options=missing';
     }
@@ -159,10 +165,12 @@ export class StreamsController {
       const mode = options.subscription ? 'subscription' : 'count';
       const count =
         options.count !== undefined ? ` count=${String(options.count)}` : '';
+
       return `$all ${mode} ${boundary}${count}`;
     }
 
     const streamName = request.options?.stream?.streamIdentifier?.streamName;
+
     if (streamName) {
       return `stream=${Buffer.from(streamName).toString('utf8')}`;
     }
@@ -187,6 +195,7 @@ export class StreamsController {
           recordedEvent?.streamRevision !== undefined
             ? String(recordedEvent.streamRevision)
             : 'unknown';
+
         return `event:${streamName}@${streamRevision}`;
       }
 
@@ -208,6 +217,7 @@ export class StreamsController {
               response.streamNotFound.streamIdentifier.streamName,
             ).toString('utf8')
           : 'unknown';
+
         return `streamNotFound:${streamName}`;
       }
 
@@ -269,6 +279,7 @@ export class StreamsController {
         completed = true;
         operation.failed();
       }
+
       callback(error, null);
       writeContext.dispose();
     });
@@ -289,13 +300,16 @@ export class StreamsController {
     });
     const operation = this.stats.startOperation('delete');
     const writeContext = call ? createWriteContext(call) : undefined;
+
     return (async () => {
       try {
         const response = await this.eventStore.delete(
           request,
           writeContext?.context,
         );
+
         operation.succeeded();
+
         return response;
       } catch (error: unknown) {
         operation.failed();
@@ -321,13 +335,16 @@ export class StreamsController {
     });
     const operation = this.stats.startOperation('tombstone');
     const writeContext = call ? createWriteContext(call) : undefined;
+
     return (async () => {
       try {
         const response = await this.eventStore.tombstone(
           request,
           writeContext?.context,
         );
+
         operation.succeeded();
+
         return response;
       } catch (error: unknown) {
         operation.failed();
@@ -406,9 +423,11 @@ export class StreamsController {
         Math.floor(Number(time.nanos ?? 0) / 1_000_000)
       : undefined;
     const writeContext = createWriteContext(call, groupDeadline);
+
     writeContext.context.retainUntil = retainUntil;
     try {
       let response: BatchAppendResp;
+
       try {
         response = await this.eventStore.batchAppend(
           requestGroup,
@@ -417,8 +436,10 @@ export class StreamsController {
       } finally {
         writeContext.dispose();
       }
+
       if (call.destroyed) {
         operation.succeeded();
+
         return;
       }
 
@@ -428,6 +449,7 @@ export class StreamsController {
       operation.failed();
       const correlationId = requestGroup[0]?.correlationId;
       const streamIdentifier = options?.streamIdentifier;
+
       if (
         error instanceof GroupDispatchError &&
         correlationId &&
@@ -454,8 +476,10 @@ export class StreamsController {
                     : undefined,
                 ),
         });
+
         return;
       }
+
       if (
         error instanceof StreamDeletedServiceError &&
         correlationId &&
@@ -475,8 +499,10 @@ export class StreamsController {
               streamIdentifier.streamName,
             ),
         });
+
         return;
       }
+
       if (!call.destroyed) {
         call.destroy(this.mapServiceError(error));
       }
@@ -487,38 +513,50 @@ export class StreamsController {
     correlationId: BatchAppendReq['correlationId'],
   ): string {
     const invalid = () => new Error('Invalid batch append correlation id.');
+
     if (
       !correlationId ||
       (correlationId.string !== undefined) ===
         (correlationId.structured !== undefined)
-    )
+    ) {
       throw invalid();
+    }
+
     if (correlationId.string !== undefined) {
       if (
         typeof correlationId.string !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
           correlationId.string,
         )
-      )
+      ) {
         throw invalid();
+      }
+
       return correlationId.string.replace(/-/g, '').toLowerCase();
     }
+
     const structured = correlationId.structured;
-    if (!structured || typeof structured !== 'object') throw invalid();
+
+    if (!structured || typeof structured !== 'object') {
+      throw invalid();
+    }
+
     const bits = (value: unknown): string => {
       let n: bigint;
-      if (value === undefined)
+
+      if (value === undefined) {
         n = 0n; // Omitted proto3 scalar defaults to zero.
-      else if (typeof value === 'number' && Number.isSafeInteger(value))
+      } else if (typeof value === 'number' && Number.isSafeInteger(value)) {
         n = BigInt(value);
-      else if (typeof value === 'bigint') n = value;
-      else if (
+      } else if (typeof value === 'bigint') {
+        n = value;
+      } else if (
         typeof value === 'string' &&
         /^-?\d+$/.test(value) &&
         value.length <= 20
-      )
+      ) {
         n = BigInt(value);
-      else if (
+      } else if (
         value &&
         typeof value === 'object' &&
         'low' in value &&
@@ -526,6 +564,7 @@ export class StreamsController {
         'unsigned' in value
       ) {
         const { low, high, unsigned } = value;
+
         if (
           typeof low !== 'number' ||
           typeof high !== 'number' ||
@@ -536,13 +575,22 @@ export class StreamsController {
           high < -2147483648 ||
           high > 2147483647 ||
           typeof unsigned !== 'boolean'
-        )
+        ) {
           throw invalid();
+        }
+
         n = (BigInt(high >>> 0) << 32n) | BigInt(low >>> 0);
-      } else throw invalid();
-      if (n < -(1n << 63n) || n >= 1n << 64n) throw invalid();
+      } else {
+        throw invalid();
+      }
+
+      if (n < -(1n << 63n) || n >= 1n << 64n) {
+        throw invalid();
+      }
+
       return BigInt.asUintN(64, n).toString(16).padStart(16, '0');
     };
+
     return (
       bits(structured.mostSignificantBits) +
       bits(structured.leastSignificantBits)
@@ -552,6 +600,7 @@ export class StreamsController {
   private mapServiceError(error: unknown): Error {
     if (error instanceof StreamDeletedServiceError) {
       const metadata = new Metadata();
+
       metadata.set('exception', 'stream-deleted');
       metadata.set('stream-name', error.streamName);
 

@@ -5,9 +5,13 @@ import { PersistentSubscriptionsController } from './persistent-subscriptions.co
 
 describe('persistent subscription stubs', () => {
   const originalBackend = process.env.EVENT_STORE_BACKEND;
+
   afterEach(() => {
-    if (originalBackend === undefined) delete process.env.EVENT_STORE_BACKEND;
-    else process.env.EVENT_STORE_BACKEND = originalBackend;
+    if (originalBackend === undefined) {
+      delete process.env.EVENT_STORE_BACKEND;
+    } else {
+      process.env.EVENT_STORE_BACKEND = originalBackend;
+    }
   });
 
   it.each([
@@ -19,6 +23,7 @@ describe('persistent subscription stubs', () => {
   ] as const)('rejects MongoDB %s with UNIMPLEMENTED', (method) => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     const controller = new PersistentSubscriptionsController();
+
     try {
       Reflect.apply(controller[method], controller, [
         method === 'read' ? EMPTY : {},
@@ -41,6 +46,7 @@ describe('persistent subscription stubs', () => {
   ] as const)('preserves PostgreSQL %s stub', (method) => {
     process.env.EVENT_STORE_BACKEND = 'postgres';
     const controller = new PersistentSubscriptionsController();
+
     expect(() =>
       Reflect.apply(controller[method], controller, [
         method === 'read' ? EMPTY : {},

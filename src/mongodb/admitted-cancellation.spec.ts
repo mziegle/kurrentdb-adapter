@@ -9,6 +9,7 @@ test('ordinary work without admission settles unknown on deadline and observes l
     { signal: new AbortController().signal, deadline: Date.now() + 30 },
     () => gate,
   );
+
   await expect(task).rejects.toMatchObject({ code: 'unknown' });
   fail(new Error('late failure'));
   await new Promise((resolve) => setImmediate(resolve));
@@ -23,8 +24,10 @@ test('ordinary work without admission settles unknown on cancellation while clea
   const task = service['admitted'](0, { signal: abort.signal }, async () => {
     await gate;
     cleaned = true;
+
     return 1;
   });
+
   await Promise.resolve();
   abort.abort();
   const result = await Promise.race([
@@ -34,6 +37,7 @@ test('ordinary work without admission settles unknown on cancellation while clea
     ),
     new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 50)),
   ]);
+
   expect(result).toBe('unknown');
   expect(cleaned).toBe(false);
   finish();
@@ -44,9 +48,11 @@ test('ordinary work without admission settles unknown on cancellation while clea
 
 test('started ordinary cancellation reports unknown and holds admission through cleanup', async () => {
   const previous = { ...process.env };
+
   process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT = 'true';
   process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER = 'true';
   const service = new MongoEventStoreService();
+
   process.env = previous;
   const abort = new AbortController();
   let finish!: () => void;
@@ -61,17 +67,21 @@ test('started ordinary cancellation reports unknown and holds admission through 
       entered();
       await gate;
       cleanup.cleanup = 'complete';
+
       return 1;
     },
   );
+
   await started;
   abort.abort();
   await expect(first).rejects.toMatchObject({ code: 'unknown' });
   let secondStarted = false;
   const second = service['admitted'](1, undefined, () => {
     secondStarted = true;
+
     return Promise.resolve(2);
   });
+
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(secondStarted).toBe(false);
   finish();

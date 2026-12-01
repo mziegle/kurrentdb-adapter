@@ -27,6 +27,7 @@ export class MonitoringController implements MonitoringControllerContract {
         request,
       },
     });
+
     return from(this.statsService.createGrpcStats());
   }
 }

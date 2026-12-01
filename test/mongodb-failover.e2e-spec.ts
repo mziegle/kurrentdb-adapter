@@ -40,8 +40,10 @@ describe('MongoDB replica-set election through the official client', () => {
     const probe = new MongoClient(
       `mongodb://127.0.0.1:${port}/?directConnection=true&serverSelectionTimeoutMS=1000&connectTimeoutMS=1000`,
     );
+
     try {
       const result = await probe.db('admin').command({ hello: 1 });
+
       return result.isWritablePrimary === true;
     } catch {
       return false;
@@ -52,19 +54,28 @@ describe('MongoDB replica-set election through the official client', () => {
 
   const awaitPrimary = async (excluded?: number): Promise<number> => {
     const deadline = Date.now() + 60_000;
+
     while (Date.now() < deadline) {
       for (let i = 0; i < ports.length; i++) {
-        if (i !== excluded && (await hello(ports[i]))) return i;
+        if (i !== excluded && (await hello(ports[i]))) {
+          return i;
+        }
       }
+
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
+
     throw new Error('Timed out waiting for a replica-set primary');
   };
 
   beforeAll(async () => {
     for (let i = 0; i < 3; i++) {
       let port = await getFreePort();
-      while (ports.includes(port)) port = await getFreePort();
+
+      while (ports.includes(port)) {
+        port = await getFreePort();
+      }
+
       ports.push(port);
       containers.push(
         await new GenericContainer('mongo:7')
@@ -81,6 +92,7 @@ describe('MongoDB replica-set election through the official client', () => {
           .start(),
       );
     }
+
     const members = ports.map((port, i) => ({
       _id: i,
       host: `127.0.0.1:${port}`,
@@ -93,7 +105,11 @@ describe('MongoDB replica-set election through the official client', () => {
       '--eval',
       `const r = rs.initiate(${JSON.stringify({ _id: 'rs0', members })}); if (!r.ok) throw new Error(JSON.stringify(r));`,
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     await awaitPrimary();
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT = 'true';
@@ -104,9 +120,11 @@ describe('MongoDB replica-set election through the official client', () => {
       imports: [AppModule],
     }).compile();
     const backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
+
     mongo = backend['infrastructure'].getClient();
     Object.assign(mongo.options, { monitorCommands: true });
     const port = await getFreePort();
+
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -140,35 +158,46 @@ describe('MongoDB replica-set election through the official client', () => {
     const onStarted = (event: CommandStartedEvent) => {
       if (event.commandName === 'commitTransaction') {
         const command: Record<string, unknown> = event.command;
+
         started.set(event.requestId, command);
       }
     };
     const onSucceeded = (event: CommandSucceededEvent) => {
-      if (event.commandName !== 'commitTransaction') return;
-      const command = started.get(event.requestId);
-      if (!command) {
-        unmatched.push(event.requestId);
+      if (event.commandName !== 'commitTransaction') {
         return;
       }
+
+      const command = started.get(event.requestId);
+
+      if (!command) {
+        unmatched.push(event.requestId);
+
+        return;
+      }
+
       committed.set(JSON.stringify([command.lsid, command.txnNumber]), command);
     };
     const verifyCommits = () => {
       expect(unmatched).toEqual([]);
+
       for (const command of started.values()) {
         expect(command.writeConcern).toMatchObject({ w: 'majority', j: true });
         expect(command.lsid).toBeDefined();
         expect(command.txnNumber).toBeDefined();
       }
     };
+
     mongo.on('commandStarted', onStarted);
     mongo.on('commandSucceeded', onSucceeded);
     const before = ['group-election-a', 'group-election-b'].map((stream) => ({
       stream,
       event: jsonEvent({ type: 'group-before', data: { stream } }),
     }));
+
     try {
       const acknowledged: Awaited<ReturnType<typeof client.appendToStream>>[] =
         [];
+
       for (const { stream, event } of before) {
         acknowledged.push(
           await client.appendToStream(stream, event, {
@@ -177,19 +206,28 @@ describe('MongoDB replica-set election through the official client', () => {
           }),
         );
       }
+
       // Waiting for the first acknowledgement forces two independent groups.
       expect(committed.size).toBe(2);
       verifyCommits();
       const oldPrimary = await awaitPrimary();
+
       await docker('docker', ['pause', containers[oldPrimary].getId()]);
       try {
         expect(await awaitPrimary(oldPrimary)).not.toBe(oldPrimary);
+
         for (const { stream, event } of before) {
           const found: string[] = [];
-          for await (const item of client.readStream(stream))
-            if (item.event) found.push(item.event.id);
+
+          for await (const item of client.readStream(stream)) {
+            if (item.event) {
+              found.push(item.event.id);
+            }
+          }
+
           expect(found).toEqual([event.id]);
         }
+
         committed.clear();
         started.clear();
         const after = ['group-election-c', 'group-election-d'].map(
@@ -206,23 +244,28 @@ describe('MongoDB replica-set election through the official client', () => {
             }),
           ),
         );
+
         expect(committed.size).toBeGreaterThanOrEqual(1);
         expect(committed.size).toBeLessThanOrEqual(2);
         verifyCommits();
         const positions = [...acknowledged, ...later]
           .map((result) => result.position!.commit)
           .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
         expect(positions).toEqual(
           positions.map((_, i) => positions[0] + BigInt(i)),
         );
         const records: Array<{ id: string; position: bigint }> = [];
+
         for await (const { event } of client.readAll()) {
           if (
             event &&
             [...before, ...after].some((item) => item.event.id === event.id)
-          )
+          ) {
             records.push({ id: event.id, position: event.position.commit });
+          }
         }
+
         expect(records.map((record) => record.id).sort()).toEqual(
           [...before, ...after].map((item) => item.event.id).sort(),
         );
@@ -231,6 +274,7 @@ describe('MongoDB replica-set election through the official client', () => {
             .map((record) => record.position)
             .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
         ).toEqual(positions);
+
         for (const [index, item] of [...before, ...after].entries()) {
           expect(
             records.find((record) => record.id === item.event.id)?.position,
@@ -261,6 +305,7 @@ describe('MongoDB replica-set election through the official client', () => {
       .spyOn(ClientSession.prototype, 'commitTransaction')
       .mockImplementation(async function (this: ClientSession) {
         await original.call(this);
+
         if ((this as unknown as { client: MongoClient }).client === mongo) {
           entered();
           await gate;
@@ -272,6 +317,7 @@ describe('MongoDB replica-set election through the official client', () => {
       event: jsonEvent({ type: 'uncertain-election', data: { stream } }),
     }));
     let paused = false;
+
     try {
       const results = Promise.allSettled(
         items.map(({ stream, event }) =>
@@ -281,6 +327,7 @@ describe('MongoDB replica-set election through the official client', () => {
           }),
         ),
       );
+
       await Promise.race([
         committed,
         new Promise<never>((_, reject) => {
@@ -288,6 +335,7 @@ describe('MongoDB replica-set election through the official client', () => {
             () => reject(new Error('commit was not reached')),
             20000,
           );
+
           void committed.then(() => clearTimeout(timer));
         }),
       ]);
@@ -295,24 +343,38 @@ describe('MongoDB replica-set election through the official client', () => {
       paused = true;
       expect(await awaitPrimary(oldPrimary)).not.toBe(oldPrimary);
       release();
+
       for (const result of await results) {
         expect(result.status).toBe('rejected');
-        if (result.status !== 'rejected') throw new Error('expected unknown');
+
+        if (result.status !== 'rejected') {
+          throw new Error('expected unknown');
+        }
+
         expect(result.reason).toBeInstanceOf(UnknownError);
       }
+
       expect(spy).toHaveBeenCalledTimes(1);
       spy.mockRestore();
+
       for (const { stream, event } of items) {
         const ids: string[] = [];
-        for await (const item of client.readStream(stream))
-          if (item.event) ids.push(item.event.id);
+
+        for await (const item of client.readStream(stream)) {
+          if (item.event) {
+            ids.push(item.event.id);
+          }
+        }
+
         expect(ids).toEqual([event.id]);
       }
     } finally {
       release();
       spy.mockRestore();
-      if (paused)
+
+      if (paused) {
         await docker('docker', ['unpause', containers[oldPrimary].getId()]);
+      }
     }
   });
 
@@ -323,15 +385,21 @@ describe('MongoDB replica-set election through the official client', () => {
     const ack = await client.appendToStream(stream, first, {
       streamState: NO_STREAM,
     });
+
     expect(ack.nextExpectedRevision).toBe(0n);
     const oldPrimary = await awaitPrimary();
+
     await docker('docker', ['pause', containers[oldPrimary].getId()]);
     try {
       const newPrimary = await awaitPrimary(oldPrimary);
+
       expect(newPrimary).not.toBe(oldPrimary);
       const events: unknown[] = [];
-      for await (const { event } of client.readStream(stream))
+
+      for await (const { event } of client.readStream(stream)) {
         events.push(event);
+      }
+
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         id: first.id,
@@ -342,6 +410,7 @@ describe('MongoDB replica-set election through the official client', () => {
       const next = await client.appendToStream(stream, second, {
         streamState: 0n,
       });
+
       expect(next.nextExpectedRevision).toBe(1n);
       await expect(
         client.appendToStream(stream, jsonEvent({ type: 'stale', data: {} }), {
@@ -349,8 +418,11 @@ describe('MongoDB replica-set election through the official client', () => {
         }),
       ).rejects.toBeInstanceOf(WrongExpectedVersionError);
       const after: Array<{ id: string; revision: bigint } | undefined> = [];
-      for await (const { event } of client.readStream(stream))
+
+      for await (const { event } of client.readStream(stream)) {
         after.push(event);
+      }
+
       expect(after.map((event) => event?.id)).toEqual([first.id, second.id]);
       expect(after.map((event) => Number(event?.revision))).toEqual([0, 1]);
     } finally {

@@ -42,8 +42,11 @@ export async function setupMongoDBBackend(
       await container?.stop();
     } finally {
       for (const key of keys) {
-        if (previous[key] === undefined) delete process.env[key];
-        else process.env[key] = previous[key];
+        if (previous[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = previous[key];
+        }
       }
     }
   }
@@ -52,6 +55,7 @@ export async function setupMongoDBBackend(
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
+
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -90,20 +94,32 @@ export async function setupMongoDBBackend(
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const election = await container.exec([
       'mongosh',
       '--quiet',
       '--eval',
       'while (!db.hello().isWritablePrimary) { sleep(200); }',
     ]);
-    if (election.exitCode !== 0) throw new Error(election.output);
+
+    if (election.exitCode !== 0) {
+      throw new Error(election.output);
+    }
+
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_URI = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
     process.env.MONGODB_DATABASE = 'adapter_contract_test';
-    if (options.unsafeScavenge)
+
+    if (options.unsafeScavenge) {
       process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = 'true';
-    else delete process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
+    } else {
+      delete process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
+    }
+
     await startApp();
   } catch (error) {
     await cleanup();
@@ -130,6 +146,7 @@ export async function setupMongoDBBackend(
           );
         },
       );
+
       return mapScavengeResponse(response);
     },
     dispose: cleanup,

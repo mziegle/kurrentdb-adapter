@@ -21,14 +21,22 @@ describe('MongoDB event-store infrastructure', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})",
     ]);
-    if (result.exitCode !== 0) throw new Error(result.output);
+
+    if (result.exitCode !== 0) {
+      throw new Error(result.output);
+    }
+
     const election = await container.exec([
       'mongosh',
       '--quiet',
       '--eval',
       'while (!db.hello().isWritablePrimary) { sleep(200); }',
     ]);
-    if (election.exitCode !== 0) throw new Error(election.output);
+
+    if (election.exitCode !== 0) {
+      throw new Error(election.output);
+    }
+
     uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
   });
 
@@ -48,15 +56,19 @@ describe('MongoDB event-store infrastructure', () => {
       'durability_test',
     );
     const client = infrastructure.getClient();
+
     Object.assign(client.options, { monitorCommands: true });
     const commits: object[] = [];
+
     client.on('commandStarted', (event) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     });
     try {
       await infrastructure.connect();
       const session = client.startSession();
+
       try {
         await session.withTransaction(async () => {
           await client
@@ -82,10 +94,12 @@ describe('MongoDB event-store infrastructure', () => {
       'restart_test',
     );
     const client = infrastructure.getClient();
+
     try {
       await infrastructure.connect();
       const events = client.db('restart_test').collection('events');
       const session = client.startSession();
+
       try {
         await session.withTransaction(async () => {
           await events.insertOne({ value: 'durable' }, { session });
@@ -100,6 +114,7 @@ describe('MongoDB event-store infrastructure', () => {
         await session.endSession();
       }
       const docker = promisify(execFile);
+
       await docker('docker', ['pause', container.getId()]);
       try {
         await expect(client.db('admin').command({ ping: 1 })).rejects.toThrow();
@@ -119,9 +134,11 @@ describe('MongoDB event-store infrastructure', () => {
   it('upgrades the legacy unique event ID index without deleting events', async () => {
     const client = new MongoClient(uri);
     const infrastructure = new MongoInfrastructureService(uri, 'upgrade_test');
+
     try {
       await client.connect();
       const events = client.db('upgrade_test').collection('stream_events');
+
       await events.createIndex({ eventId: 1 }, { unique: true });
       await events.insertOne({
         streamName: 'a',
@@ -153,11 +170,13 @@ describe('MongoDB event-store infrastructure', () => {
   it('initializes indexes and supports atomic transactions on a replica set', async () => {
     const infrastructure = new MongoInfrastructureService(uri, 'adapter_test');
     const client = new MongoClient(uri);
+
     try {
       await infrastructure.connect();
       await client.connect();
       const db = client.db('adapter_test');
       const indexes = await db.collection('stream_events').indexes();
+
       expect(indexes).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -169,6 +188,7 @@ describe('MongoDB event-store infrastructure', () => {
         ]),
       );
       const session = client.startSession();
+
       try {
         await expect(
           session.withTransaction(async () => {

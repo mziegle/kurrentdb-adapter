@@ -12,6 +12,7 @@ describe('isolated Mongo group runner', () => {
   let container: StartedTestContainer;
   let client: MongoClient;
   let db: Db;
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand([
@@ -31,7 +32,11 @@ describe('isolated Mongo group runner', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     client = new MongoClient(
       `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`,
       { monitorCommands: true },
@@ -49,6 +54,7 @@ describe('isolated Mongo group runner', () => {
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('forged', 1, 1);
     const batch = queue.seal(1);
     const error: unknown = await runMongoGroup(
@@ -59,6 +65,7 @@ describe('isolated Mongo group runner', () => {
         const abort = session.abortTransaction.bind(
           session,
         ) as () => Promise<void>;
+
         jest.spyOn(session, 'abortTransaction').mockImplementation(async () => {
           EventEmitter.prototype.emit.call(client, 'commandStarted', {
             commandName: 'abortTransaction',
@@ -83,6 +90,7 @@ describe('isolated Mongo group runner', () => {
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
     ).catch((e: unknown) => e);
+
     expect(isDefinitiveGroupAbort(error, batch)).toBe(false);
     expect(await db.collection('forged_abort').countDocuments()).toBe(0);
     expect(queue.activeGroups).toBe(0);
@@ -93,8 +101,10 @@ describe('isolated Mongo group runner', () => {
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('rollback-failed', 1, 1);
     const batch = queue.seal(1);
+
     await db.admin().command({
       configureFailPoint: 'failCommand',
       mode: { times: 1 },
@@ -112,6 +122,7 @@ describe('isolated Mongo group runner', () => {
         },
         { maxAttempts: 1, maxCommitAttempts: 1 },
       ).catch((e: unknown) => e);
+
       expect(isDefinitiveGroupAbort(error, batch)).toBe(false);
     } finally {
       await db
@@ -125,6 +136,7 @@ describe('isolated Mongo group runner', () => {
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('shutdown-abort', 1, 1);
     const batch = queue.seal(1);
     let enter!: () => void;
@@ -142,6 +154,7 @@ describe('isolated Mongo group runner', () => {
         const abort = session.abortTransaction.bind(
           session,
         ) as () => Promise<void>;
+
         jest.spyOn(session, 'abortTransaction').mockImplementation(async () => {
           await abort();
           enter();
@@ -152,6 +165,7 @@ describe('isolated Mongo group runner', () => {
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
     ).catch((e: unknown) => e);
+
     try {
       await ready;
       expect(queue.activeGroups).toBe(1);
@@ -163,6 +177,7 @@ describe('isolated Mongo group runner', () => {
       release();
     }
     const error = await running;
+
     expect(isDefinitiveGroupAbort(error, batch)).toBe(false);
     expect(queue.activeGroups).toBe(0);
   });
@@ -172,14 +187,17 @@ describe('isolated Mongo group runner', () => {
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('rollback', 1, 1);
     const batch = queue.seal(1);
     const commands: string[] = [];
     const listener = (event: { commandName: string }) => {
       commands.push(event.commandName);
     };
+
     client.on('commandSucceeded', listener);
     const collection = db.collection('definitive_abort');
+
     try {
       const error: unknown = await runMongoGroup(
         client,
@@ -190,6 +208,7 @@ describe('isolated Mongo group runner', () => {
         },
         { maxAttempts: 1, maxCommitAttempts: 1 },
       ).catch((e: unknown) => e);
+
       expect(isDefinitiveGroupAbort(error, batch)).toBe(false);
       expect(isDefinitiveGroupAbort(error, {})).toBe(false);
       expect(isDefinitiveGroupAbort({ outcome: 'aborted' }, batch)).toBe(false);
@@ -213,8 +232,11 @@ describe('isolated Mongo group runner', () => {
     let calls = 0;
     let abortFailures = 0;
     const failed = (event: { commandName: string }) => {
-      if (event.commandName === 'abortTransaction') abortFailures++;
+      if (event.commandName === 'abortTransaction') {
+        abortFailures++;
+      }
     };
+
     client.on('commandFailed', failed);
     try {
       const result: unknown = await runMongoGroup(
@@ -222,6 +244,7 @@ describe('isolated Mongo group runner', () => {
         queue.seal(2),
         async (value, session) => {
           calls++;
+
           if (calls === 2) {
             await db.admin().command({
               configureFailPoint: 'failCommand',
@@ -242,11 +265,15 @@ describe('isolated Mongo group runner', () => {
               });
               throw error;
             }
-          } else await collection.insertOne({ value }, { session });
+          } else {
+            await collection.insertOne({ value }, { session });
+          }
+
           return value;
         },
         { maxAttempts: 2, maxCommitAttempts: 1 },
       ).catch((error: unknown) => error);
+
       expect(abortFailures).toBe(1);
       expect(result).toMatchObject({ outcome: 'aborted' });
       expect(calls).toBe(2);
@@ -274,14 +301,17 @@ describe('isolated Mongo group runner', () => {
       commandName: string;
       command: { lsid: unknown; txnNumber: { toString(): string } };
     }) => {
-      if (event.commandName === 'insert')
+      if (event.commandName === 'insert') {
         commands.push({
           lsid: event.command.lsid,
           txnNumber: event.command.txnNumber,
         });
+      }
     };
+
     client.on('commandStarted', monitor);
     let calls = 0;
+
     try {
       await expect(
         runMongoGroup(
@@ -289,7 +319,8 @@ describe('isolated Mongo group runner', () => {
           queue.seal(2),
           async (value, session) => {
             calls++;
-            if (calls === 2)
+
+            if (calls === 2) {
               await db.admin().command({
                 configureFailPoint: 'failCommand',
                 mode: { times: 1 },
@@ -299,7 +330,10 @@ describe('isolated Mongo group runner', () => {
                   errorLabels: ['TransientTransactionError'],
                 },
               });
+            }
+
             await collection.insertOne({ value }, { session });
+
             return `${value}-${calls}`;
           },
           { maxAttempts: 2, maxCommitAttempts: 1 },
@@ -337,6 +371,7 @@ describe('isolated Mongo group runner', () => {
     const a = queue.enqueue('retry-a', 1, 1)!;
     const b = queue.enqueue('retry-b', 1, 1)!;
     let calls = 0;
+
     await db.admin().command({
       configureFailPoint: 'failCommand',
       mode: { times: 1 },
@@ -353,6 +388,7 @@ describe('isolated Mongo group runner', () => {
         async (value, session) => {
           calls++;
           await db.collection('retry_events').insertOne({ value }, { session });
+
           return calls;
         },
         { maxAttempts: 1, maxCommitAttempts: 2 },
@@ -372,6 +408,7 @@ describe('isolated Mongo group runner', () => {
     });
     const member = queue.enqueue('unknown', 1, 1)!;
     let calls = 0;
+
     await db.admin().command({
       configureFailPoint: 'failCommand',
       mode: { times: 10 },
@@ -391,6 +428,7 @@ describe('isolated Mongo group runner', () => {
             await db
               .collection('uncertain_events')
               .insertOne({ value }, { session });
+
             return value;
           },
           { maxAttempts: 2, maxCommitAttempts: 1 },
@@ -421,47 +459,60 @@ describe('isolated Mongo group runner', () => {
         commandName: string;
         command: { lsid?: unknown; txnNumber?: unknown };
       }) => {
-        if (event.commandName === 'commitTransaction')
+        if (event.commandName === 'commitTransaction') {
           commands.push({
             lsid: event.command.lsid,
             txnNumber: event.command.txnNumber,
           });
+        }
       };
+
       client.on('commandStarted', monitor);
       let calls = 0;
       let commitCalls = 0;
       let wrapped = false;
+
       try {
         const result = runMongoGroup(
           client,
           queue.seal(2),
           async (value, session: ClientSession) => {
             calls++;
+
             if (!wrapped) {
               wrapped = true;
               const commit = session.commitTransaction.bind(
                 session,
               ) as () => Promise<void>;
+
               jest
                 .spyOn(session, 'commitTransaction')
                 .mockImplementation(async () => {
                   commitCalls++;
                   await commit(); // MongoDB has actually acknowledged this commit.
+
                   if (exhausted || commitCalls === 1) {
                     const error = new MongoError('injected lost commit reply');
+
                     error.addErrorLabel('UnknownTransactionCommitResult');
                     throw error;
                   }
                 });
             }
+
             await collection.insertOne({ value }, { session });
+
             return value;
           },
           { maxAttempts: 2, maxCommitAttempts: 2 },
         );
-        if (exhausted)
+
+        if (exhausted) {
           await expect(result).rejects.toMatchObject({ outcome: 'unknown' });
-        else await expect(result).resolves.toBeUndefined();
+        } else {
+          await expect(result).resolves.toBeUndefined();
+        }
+
         expect(calls).toBe(2);
         expect(commitCalls).toBe(2);
         expect(commands).toHaveLength(2);
@@ -513,6 +564,7 @@ describe('isolated Mongo group runner', () => {
         const commit = session.commitTransaction.bind(
           session,
         ) as () => Promise<void>;
+
         jest
           .spyOn(session, 'commitTransaction')
           .mockImplementation(async () => {
@@ -521,6 +573,7 @@ describe('isolated Mongo group runner', () => {
             await commit();
           });
         await collection.insertOne({ value }, { session });
+
         return value;
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -529,6 +582,7 @@ describe('isolated Mongo group runner', () => {
       () => 'resolved',
       () => 'rejected',
     );
+
     try {
       await ready;
       expect(await collection.countDocuments()).toBe(0);
@@ -558,17 +612,20 @@ describe('isolated Mongo group runner', () => {
     });
     const member = queue.enqueue('cleanup', 1, 1)!;
     let endCalls = 0;
+
     await runMongoGroup(
       client,
       queue.seal(1),
       async (value, session) => {
         const end = session.endSession.bind(session) as () => Promise<void>;
+
         jest.spyOn(session, 'endSession').mockImplementation(async () => {
           endCalls++;
           await end();
           throw new Error('injected cleanup failure');
         });
         await db.collection('cleanup_events').insertOne({ value }, { session });
+
         return value;
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -591,11 +648,14 @@ describe('isolated Mongo group runner', () => {
     const a = queue.enqueue('a', 1, 1)!;
     const b = queue.enqueue('b', 1, 1)!;
     const commits: Record<string, unknown>[] = [];
+
     client.on('commandStarted', (event) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     });
     let ended = false;
+
     await runMongoGroup(
       client,
       queue.seal(2),
@@ -610,10 +670,12 @@ describe('isolated Mongo group runner', () => {
             { $inc: { value: 1 } },
             { session, upsert: true, returnDocument: 'after' },
           );
+
         await db
           .collection('events')
           .insertOne({ value, position: counter!.value }, { session });
         expect(a.outcome).toBeUndefined();
+
         return counter!.value;
       },
       { maxAttempts: 3, maxCommitAttempts: 3 },

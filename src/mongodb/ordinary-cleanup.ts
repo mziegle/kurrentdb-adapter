@@ -7,5 +7,8 @@ export async function endOrdinarySession(
   outcome?: OrdinaryCleanup,
 ): Promise<void> {
   await session.endSession();
-  if (outcome) outcome.cleanup = 'complete';
+
+  if (outcome) {
+    outcome.cleanup = 'complete';
+  }
 }

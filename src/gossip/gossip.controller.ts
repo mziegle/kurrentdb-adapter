@@ -25,6 +25,7 @@ export class GossipController implements GossipControllerContract {
         request,
       },
     });
+
     return createStubClusterInfo();
   }
 }

@@ -39,6 +39,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -50,6 +51,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -61,6 +63,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -72,6 +75,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -83,6 +87,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -94,6 +99,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return of(createStubUserDetails(request));
   }
 
@@ -108,6 +114,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -122,6 +129,7 @@ export class UsersController implements UsersControllerContract {
         request,
       },
     });
+
     return {};
   }
 }

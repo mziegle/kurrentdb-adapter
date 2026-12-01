@@ -46,6 +46,7 @@ export function registerTombstoneContractSuite(
       ).rejects.toBeInstanceOf(StreamDeletedError);
 
       const allEvents = await readAllEventsForStream(context, streamName);
+
       expect(allEvents).toMatchObject([
         {
           streamId: streamName,
@@ -78,6 +79,7 @@ export function registerTombstoneContractSuite(
         ]);
 
       let caughtError: unknown;
+
       try {
         await context.backend().getClient().tombstoneStream(streamName, {
           expectedRevision: 0n,
@@ -143,6 +145,7 @@ async function readAllEventsForStream(
     });
 
   const received: Array<{ streamId: string; type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;

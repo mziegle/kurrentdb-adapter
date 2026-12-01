@@ -14,12 +14,14 @@ describe('test-only serial admission', () => {
     ) => Promise<void>;
     const queued = run(() => {
       ran = true;
+
       return Promise.resolve();
     }, controller.signal);
     const outcome = queued.then(
       () => 'executed',
       () => 'cancelled',
     );
+
     controller.abort();
     release();
     await first;
@@ -39,8 +41,10 @@ describe('test-only serial admission', () => {
     const firstResult = first.catch((error: Error) => error.message);
     const second = admission.run(() => {
       order.push('second');
+
       return Promise.resolve(42);
     });
+
     await expect(admission.run(() => Promise.resolve(0))).rejects.toThrow(
       'admission full',
     );

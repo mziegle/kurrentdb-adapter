@@ -6,6 +6,7 @@ import { executeGroup } from '../src/mongodb/group-coordinator';
 // Test-only tracer, not an implementation of the adapter's append contract.
 async function writeGroup(client: MongoClient, db: Db): Promise<void> {
   const session = client.startSession();
+
   try {
     await session.withTransaction(
       async () => {
@@ -16,8 +17,13 @@ async function writeGroup(client: MongoClient, db: Db): Promise<void> {
             { $inc: { value: 2 } },
             { session, upsert: true, returnDocument: 'after' },
           );
-        if (!counter) throw new Error('counter update returned no document');
+
+        if (!counter) {
+          throw new Error('counter update returned no document');
+        }
+
         const events = db.collection('events');
+
         await events.insertOne(
           { stream: 'a', position: counter.value - 1 },
           { session },
@@ -46,6 +52,7 @@ async function writeValidatedGroup(
   requests: Request[],
 ): Promise<Result[]> {
   const session = client.startSession();
+
   try {
     const result = await session.withTransaction(
       async () => {
@@ -62,9 +69,14 @@ async function writeValidatedGroup(
           { $inc: { value: 0 } },
           { session, upsert: true, returnDocument: 'after' },
         );
-        if (!counter) throw new Error('counter update returned no document');
+
+        if (!counter) {
+          throw new Error('counter update returned no document');
+        }
+
         let position = counter.value;
         const results: Result[] = [];
+
         for (const request of requests) {
           const last = await events.findOne(
             { stream: request.stream },
@@ -77,11 +89,14 @@ async function writeValidatedGroup(
             (request.expected === 'exists' && revision !== undefined) ||
             (typeof request.expected === 'number' &&
               request.expected === revision);
+
           if (!valid) {
             results.push({ ok: false });
             continue;
           }
+
           const next = (revision ?? -1) + 1;
+
           position++;
           await events.insertOne(
             { stream: request.stream, revision: next, position },
@@ -89,16 +104,22 @@ async function writeValidatedGroup(
           );
           results.push({ ok: true, revision: next, position });
         }
+
         await counters.updateOne(
           { _id: 'global' },
           { $set: { value: position } },
           { session },
         );
+
         return results;
       },
       { writeConcern: { w: 'majority', j: true } },
     );
-    if (!result) throw new Error('transaction returned no results');
+
+    if (!result) {
+      throw new Error('transaction returned no results');
+    }
+
     return result;
   } finally {
     await session.endSession();
@@ -124,14 +145,22 @@ describe('MongoDB test-only group transaction tracer', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const election = await container.exec([
       'mongosh',
       '--quiet',
       '--eval',
       'while (!db.hello().isWritablePrimary) { sleep(200); }',
     ]);
-    if (election.exitCode !== 0) throw new Error(election.output);
+
+    if (election.exitCode !== 0) {
+      throw new Error(election.output);
+    }
+
     client = new MongoClient(
       `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`,
       { monitorCommands: true },
@@ -147,6 +176,7 @@ describe('MongoDB test-only group transaction tracer', () => {
         ].includes(event.commandName)
       ) {
         const { lsid, txnNumber, autocommit, writeConcern } = event.command;
+
         commands.push({
           name: event.commandName,
           command: { lsid, txnNumber, autocommit, writeConcern },
@@ -172,6 +202,7 @@ describe('MongoDB test-only group transaction tracer', () => {
     const a = queue.enqueue('coordinator-a', 1, 1)!;
     const b = queue.enqueue('coordinator-b', 1, 1)!;
     const session = client.startSession();
+
     commands.length = 0;
     try {
       await executeGroup(
@@ -187,6 +218,7 @@ describe('MongoDB test-only group transaction tracer', () => {
             .insertOne({ stream }, { session });
           expect(a.outcome).toBeUndefined();
           expect(b.outcome).toBeUndefined();
+
           return stream;
         },
       );
@@ -199,12 +231,14 @@ describe('MongoDB test-only group transaction tracer', () => {
         ({ name }) => name === 'commitTransaction',
       );
       const writes = commands.filter(({ name }) => name === 'insert');
+
       expect(commits).toHaveLength(1);
       expect(writes).toHaveLength(2);
       expect(commits[0].command.writeConcern).toMatchObject({
         w: 'majority',
         j: true,
       });
+
       for (const { command } of writes) {
         expect(command.lsid).toEqual(commits[0].command.lsid);
         expect(command.txnNumber).toEqual(commits[0].command.txnNumber);
@@ -222,6 +256,7 @@ describe('MongoDB test-only group transaction tracer', () => {
       { stream: 'a', expected: 0 },
       { stream: 'b', expected: 'no_stream' },
     ]);
+
     expect(results).toEqual([
       { ok: false },
       { ok: true, revision: 0, position: 1 },
@@ -240,6 +275,7 @@ describe('MongoDB test-only group transaction tracer', () => {
       { stream: 'b', expected: 'exists' },
       { stream: 'b', expected: 'any' },
     ]);
+
     expect(results).toEqual([
       { ok: true, revision: 0, position: 1 },
       { ok: false },
@@ -248,6 +284,7 @@ describe('MongoDB test-only group transaction tracer', () => {
       { ok: true, revision: 0, position: 3 },
     ]);
     const commits = commands.filter(({ name }) => name === 'commitTransaction');
+
     expect(commits).toHaveLength(1);
     expect(commits[0].command.writeConcern).toMatchObject({
       w: 'majority',
@@ -256,6 +293,7 @@ describe('MongoDB test-only group transaction tracer', () => {
     const writes = commands.filter(({ name }) =>
       ['findAndModify', 'insert', 'update'].includes(name),
     );
+
     for (const { command } of writes) {
       expect(command.lsid).toEqual(commits[0].command.lsid);
       expect(command.txnNumber).toEqual(commits[0].command.txnNumber);
@@ -271,6 +309,7 @@ describe('MongoDB test-only group transaction tracer', () => {
     const other = new MongoClient(
       `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`,
     );
+
     await other.connect();
     try {
       const results = await Promise.all([
@@ -283,6 +322,7 @@ describe('MongoDB test-only group transaction tracer', () => {
           { stream: 'b', expected: 'any' },
         ]),
       ]);
+
       expect(results.filter((group) => group[0].ok)).toHaveLength(1);
       expect(results.every((group) => group[1].ok)).toBe(true);
       const events = await db
@@ -290,9 +330,11 @@ describe('MongoDB test-only group transaction tracer', () => {
         .find({}, { projection: { _id: 0 } })
         .sort({ position: 1 })
         .toArray();
+
       expect(events.map((event) => event.position)).toEqual([1, 2, 3]);
       expect(events.filter((event) => event.stream === 'race')).toHaveLength(1);
       const winning = results.find((group) => group[0].ok)!;
+
       expect(winning[1].position).toBe(winning[0].position! + 1);
     } finally {
       await other.close();
@@ -307,6 +349,7 @@ describe('MongoDB test-only group transaction tracer', () => {
       .find({}, { projection: { _id: 0 } })
       .sort({ position: 1 })
       .toArray();
+
     expect(events).toEqual([
       { stream: 'a', position: 1 },
       { stream: 'b', position: 2 },
@@ -318,11 +361,13 @@ describe('MongoDB test-only group transaction tracer', () => {
       ['findAndModify', 'insert'].includes(name),
     );
     const commits = commands.filter(({ name }) => name === 'commitTransaction');
+
     expect(writes).toHaveLength(3);
     expect(commits).toHaveLength(1);
     expect(commits[0].command).toMatchObject({
       writeConcern: { w: 'majority', j: true },
     });
+
     for (const { command } of writes) {
       expect(command.lsid).toEqual(commits[0].command.lsid);
       expect(command.txnNumber).toEqual(commits[0].command.txnNumber);

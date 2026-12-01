@@ -13,6 +13,7 @@ describe('isolated group queue', () => {
       const batch = queue.seal(1);
       const release = batch.retain();
       const attempt = batch.beginAttempt();
+
       batch.stage(attempt, member, 'ok');
       batch[resolution](attempt);
       expect(() => batch.isolate(attempt, release)).toThrow();
@@ -32,8 +33,10 @@ describe('isolated group queue', () => {
     const release = batch.retain();
     const old = batch.beginAttempt();
     const attempt = batch.beginAttempt();
+
     expect(() => batch.isolate(old, release)).toThrow();
     const handoff = batch.isolate(attempt, release);
+
     expect(() => handoff.settle(other, { kind: 'aborted' })).toThrow();
     expect(() => batch.beginAttempt()).toThrow();
     expect(() => batch.commit(attempt)).toThrow();
@@ -62,12 +65,14 @@ describe('isolated group queue', () => {
       const release = batch.retain();
       const attempt = batch.beginAttempt();
       const handoff = batch.isolate(attempt, release);
+
       handoff.settle(first, { kind: 'error', error: 'deleted' });
       expect(() => handoff.settle(first, { kind: 'aborted' })).toThrow();
       expect(() => release()).toThrow('pending');
       controller.abort();
       expect(queue.cancel(second)).toBe(false);
       const shutdown = queue.shutdown(10);
+
       jest.advanceTimersByTime(10);
       await shutdown;
       expect(first.outcome).toEqual({ kind: 'error', error: 'deleted' });
@@ -92,14 +97,17 @@ describe('isolated group queue', () => {
       maxEvents: 1,
       maxBytes: 1,
     });
+
     queue.enqueue('a', 1, 1);
     const batch = queue.seal(1);
     const release = batch.retain();
     const attempt = batch.beginAttempt();
+
     expect(() => {
       batch.isolate(attempt, () => undefined);
     }).toThrow('owner');
     const handoff = batch.isolate(attempt, release);
+
     handoff.settle(batch.members[0], { kind: 'aborted' });
     release();
     expect(queue.retainedBytes).toBe(0);
@@ -115,9 +123,11 @@ describe('isolated group queue', () => {
     const batch = queue.seal(2);
     const release = batch.retain();
     const attempt = batch.beginAttempt();
+
     batch.stage(attempt, healthy, 'rolled back');
     const handoff = batch.isolate(attempt, release);
     const error = new Error('stream deleted');
+
     handoff.settle(dead, { kind: 'error', error });
     expect(dead.outcome).toEqual({ kind: 'error', error });
     expect(healthy.outcome).toBeUndefined();
@@ -150,6 +160,7 @@ describe('isolated group queue', () => {
       const attempt2 = batch2.beginAttempt();
       const queued = queue.enqueue('queued', 1, 1)!;
       const shutdown = queue.shutdown(10);
+
       expect(queued.state).toBe('cancelled');
       batch1.abort(attempt1);
       jest.advanceTimersByTime(10);
@@ -176,13 +187,16 @@ describe('isolated group queue', () => {
       const member = queue.enqueue('first', 1, 1)!;
       const batch = queue.seal(1);
       const old = batch.beginAttempt();
+
       batch.stage(old, member, 'stale');
       const attempt = batch.beginAttempt();
+
       expect(queue.enqueue('blocked', 1, 1)).toBeUndefined();
       expect(() => batch[outcome](old)).toThrow();
       expect(queue.enqueue('still blocked', 1, 1)).toBeUndefined();
       batch[outcome](attempt);
       const next = queue.enqueue('next', 1, 1)!;
+
       expect(() => batch[outcome](attempt)).toThrow();
       expect(queue.enqueue('over capacity', 1, 1)).toBeUndefined();
       expect(queue.seal(1).members).toEqual([next]);
@@ -195,8 +209,10 @@ describe('isolated group queue', () => {
       maxBytes: 10,
       maxRetainedBytes: 2,
     });
+
     expect(queue.enqueue('oversized', 1, 3)).toBeUndefined();
     const member = queue.enqueue('cancel', 1, 2)!;
+
     expect(queue.cancel(member)).toBe(true);
     expect(queue.cancel(member)).toBe(false);
     expect(queue.enqueue('replacement', 1, 2)).toBeDefined();
@@ -212,8 +228,10 @@ describe('isolated group queue', () => {
     const first = queue.enqueue('first', 1, 3)!;
     const batch = queue.seal(1);
     const second = queue.enqueue('second', 1, 2)!;
+
     expect(queue.enqueue('too much', 1, 1)).toBeUndefined();
     const attempt = batch.beginAttempt();
+
     batch.stage(attempt, first, 'ok');
     batch.commit(attempt);
     expect(queue.enqueue('fits', 1, 3)).toBeDefined();
@@ -230,9 +248,11 @@ describe('isolated group queue', () => {
     const duplicate = queue.enqueue('a', 1, 1)!;
     const b = queue.enqueue('b', 1, 1)!;
     const batch = queue.seal(3, (value) => value);
+
     expect(batch.members).toEqual([a, b]);
     expect(duplicate.state).toBe('queued');
     const attempt = batch.beginAttempt();
+
     batch.stage(attempt, a, 'a');
     batch.stage(attempt, b, 'b');
     batch.commit(attempt);
@@ -252,9 +272,11 @@ describe('isolated group queue', () => {
     const active = queue.seal(1);
     const second = queue.enqueue('second', 1, 1)!;
     const third = queue.enqueue('third', 1, 1)!;
+
     expect(() => queue.seal(1)).toThrow('group capacity');
     expect(second.state).toBe('queued');
     const attempt = active.beginAttempt();
+
     active.stage(attempt, first, 'done');
     active.commit(attempt);
     expect(queue.seal(2).members).toEqual([second, third]);
@@ -270,8 +292,10 @@ describe('isolated group queue', () => {
       const member = queue.enqueue('a', 1, 1)!;
       const batch = queue.seal(1);
       const attempt = batch.beginAttempt();
+
       batch.stage(attempt, member, 'done');
       const shutdown = queue.shutdown(100);
+
       expect(queue.shutdown(100)).toBe(shutdown);
       batch.commit(attempt);
       await shutdown;
@@ -293,6 +317,7 @@ describe('isolated group queue', () => {
       const member = queue.enqueue('expired', 1, 1, {
         deadline: Date.now() + 10,
       })!;
+
       jest.setSystemTime(Date.now() + 10);
       expect(queue.seal(2).members).toEqual([]);
       expect(member.state).toBe('cancelled');
@@ -312,6 +337,7 @@ describe('isolated group queue', () => {
     const second = new AbortController();
     const options = { signal: first.signal };
     const member = queue.enqueue('a', 1, 1, options)!;
+
     options.signal = second.signal;
     first.abort();
     expect(member.state).toBe('cancelled');
@@ -320,6 +346,7 @@ describe('isolated group queue', () => {
   it('owns a snapshot of admission limits', () => {
     const limits = { maxRequests: 1, maxEvents: 1, maxBytes: 1 };
     const queue = new GroupQueue(limits);
+
     limits.maxRequests = 100;
     limits.maxEvents = 100;
     limits.maxBytes = 100;
@@ -339,6 +366,7 @@ describe('isolated group queue', () => {
       const attempt = batch.beginAttempt();
       const queued = queue.enqueue('queued', 1, 1)!;
       const shutdown = queue.shutdown(10);
+
       expect(queued.state).toBe('cancelled');
       expect(queue.enqueue('late', 1, 1)).toBeUndefined();
       jest.advanceTimersByTime(10);
@@ -366,6 +394,7 @@ describe('isolated group queue', () => {
       const aborted = queue.enqueue('aborted', 1, 1, {
         signal: controller.signal,
       })!;
+
       controller.abort();
       jest.advanceTimersByTime(10);
       expect(expired.state).toBe('cancelled');
@@ -373,6 +402,7 @@ describe('isolated group queue', () => {
       const live = new AbortController();
       const removeLive = jest.spyOn(live.signal, 'removeEventListener');
       const sealed = queue.enqueue('sealed', 1, 1, { signal: live.signal })!;
+
       expect(queue.seal(3).members).toEqual([sealed]);
       live.abort();
       expect(sealed.state).toBe('sealed');
@@ -390,10 +420,12 @@ describe('isolated group queue', () => {
       maxBytes: 1,
     });
     const member = queue.enqueue('a', 1, 1)!;
+
     expect(() => {
       Object.assign(member, { state: 'settled' });
     }).toThrow();
     const batch = queue.seal(1);
+
     expect(() => {
       Array.prototype.pop.call(batch.members);
     }).toThrow();
@@ -411,6 +443,7 @@ describe('isolated group queue', () => {
     });
     const first = queue.enqueue('a', 2, 4);
     const second = queue.enqueue('b', 1, 6);
+
     expect(queue.enqueue('c', 1, 1)).toBeUndefined();
     expect(queue.seal(2).members).toEqual([first, second]);
   });
@@ -422,10 +455,12 @@ describe('isolated group queue', () => {
       maxBytes: 2,
     });
     const queued = queue.enqueue('a', 1, 1)!;
+
     expect(queue.cancel(queued)).toBe(true);
     expect(queued.state).toBe('cancelled');
     const sealed = queue.enqueue('b', 1, 1)!;
     const batch = queue.seal(2);
+
     expect(queue.cancel(sealed)).toBe(false);
     expect(batch.members).toEqual([sealed]);
     expect(sealed.state).toBe('sealed');
@@ -440,8 +475,10 @@ describe('isolated group queue', () => {
     const member = queue.enqueue('a', 1, 1)!;
     const batch = queue.seal(1);
     const first = batch.beginAttempt();
+
     batch.stage(first, member, 'stale');
     const second = batch.beginAttempt();
+
     expect(() => batch.stage(first, member, 'late')).toThrow();
     batch.stage(second, member, 'committed');
     expect(member.outcome).toBeUndefined();
@@ -461,6 +498,7 @@ describe('isolated group queue', () => {
     const member = queue.enqueue('a', 1, 1)!;
     const batch = queue.seal(1);
     const attempt = batch.beginAttempt();
+
     batch.stage(attempt, member, 'maybe');
     batch.unknown(attempt);
     expect(member.outcome).toEqual({ kind: 'unknown' });
@@ -473,6 +511,7 @@ describe('isolated group queue', () => {
       () => new GroupQueue({ maxRequests: 0, maxEvents: 1, maxBytes: 1 }),
     ).toThrow();
     const queue = new GroupQueue({ maxRequests: 1, maxEvents: 1, maxBytes: 1 });
+
     expect(() => queue.enqueue('bad', -1, 0)).toThrow();
     expect(() => queue.enqueue('bad', 1, NaN)).toThrow();
     expect(() => queue.seal(0)).toThrow();
@@ -487,6 +526,7 @@ describe('isolated group queue', () => {
     const member = queue.enqueue('a', 1, 1)!;
     const batch = queue.seal(1);
     const attempt = batch.beginAttempt();
+
     batch.abort(attempt);
     expect(member.outcome).toEqual({ kind: 'aborted' });
     expect(() => batch.beginAttempt()).toThrow();

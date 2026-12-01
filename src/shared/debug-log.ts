@@ -51,6 +51,7 @@ export function logStreamRequestMessage(
   bindings?: LogBindings,
 ): void {
   const logger = bindings ? appLogger.child(bindings) : appLogger;
+
   logger.trace(
     {
       event: 'incoming_request_message',
@@ -65,6 +66,7 @@ export function summarizeGrpcMetadata(
   metadata?: GrpcMetadata,
 ): string | undefined {
   const fields = extractGrpcMetadata(metadata);
+
   if (!fields) {
     return undefined;
   }
@@ -117,7 +119,9 @@ function getFirstMetadataValue(
 
 function nextSequence(label: string): number {
   const next = (requestSequenceByLabel.get(label) ?? 0) + 1;
+
   requestSequenceByLabel.set(label, next);
+
   return next;
 }
 
@@ -158,6 +162,7 @@ function sanitizeForLog(value: unknown, seen = new WeakSet<object>()): unknown {
     }
 
     seen.add(value);
+
     return Object.fromEntries(
       Object.entries(value).map(([key, entry]) => [
         key,

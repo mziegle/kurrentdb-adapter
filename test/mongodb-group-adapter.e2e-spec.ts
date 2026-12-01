@@ -41,6 +41,7 @@ describe('isolated group runner using the adapter append helper', () => {
   let client: MongoClient;
   let db: Db;
   const adapter = new MongoEventStoreService();
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand([
@@ -60,8 +61,13 @@ describe('isolated group runner using the adapter append helper', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
     infrastructure = new MongoInfrastructureService(uri, 'group_adapter');
     await infrastructure.connect();
     client = infrastructure.getClient();
@@ -72,8 +78,9 @@ describe('isolated group runner using the adapter append helper', () => {
     await container?.stop();
   });
   beforeEach(async () => {
-    for (const name of ['stream_events', 'streams', 'counters'])
+    for (const name of ['stream_events', 'streams', 'counters']) {
       await db.collection(name).deleteMany({});
+    }
   });
   const apply = (value: Request, session: ClientSession) =>
     adapter['appendInTransaction'](
@@ -94,6 +101,7 @@ describe('isolated group runner using the adapter append helper', () => {
   it('commits two ordered independent requests with distinct expected versions in one transaction', async () => {
     const seed = request('existing', 'new', ['seed']);
     const session = client.startSession();
+
     try {
       await session.withTransaction(() => apply(seed, session));
     } finally {
@@ -104,14 +112,20 @@ describe('isolated group runner using the adapter append helper', () => {
     const b = q.enqueue(request('new', 'new', ['b']), 1, 1)!;
     const sessions: ClientSession[] = [];
     let commit: jest.SpyInstance | undefined;
+
     await runMongoGroup(
       client,
       q.seal(2),
       async (value, shared) => {
         sessions.push(shared);
-        if (!commit) commit = jest.spyOn(shared, 'commitTransaction');
+
+        if (!commit) {
+          commit = jest.spyOn(shared, 'commitTransaction');
+        }
+
         expect(a.outcome).toBeUndefined();
         expect(b.outcome).toBeUndefined();
+
         return apply(value, shared);
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -141,6 +155,7 @@ describe('isolated group runner using the adapter append helper', () => {
       .find({ streamName: { $in: ['existing', 'new'] } })
       .sort({ position: 1 })
       .toArray();
+
     expect(
       rows.map((r) => [r.streamName, r.revision, r.position, r.metadata.type]),
     ).toEqual([
@@ -154,6 +169,7 @@ describe('isolated group runner using the adapter append helper', () => {
   it('applies expected version independently when one member is stale', async () => {
     const seed = request('existing', 'new', ['seed', 'seed2', 'seed3']);
     const session = client.startSession();
+
     try {
       await session.withTransaction(() => apply(seed, session));
     } finally {
@@ -162,6 +178,7 @@ describe('isolated group runner using the adapter append helper', () => {
     const q = queue();
     const a = q.enqueue(request('existing', 0, ['stale']), 1, 1)!;
     const b = q.enqueue(request('fresh', 'new', ['fresh']), 1, 1)!;
+
     await runMongoGroup(client, q.seal(2), apply, {
       maxAttempts: 1,
       maxCommitAttempts: 1,
@@ -212,12 +229,14 @@ describe('isolated group runner using the adapter append helper', () => {
         value.stream,
         value.events,
       );
+
     await runMongoGroup(
       client,
       q.seal(2),
       async (value, session) => {
         expect(healthy.outcome).toBeUndefined();
         expect(deleted.outcome).toBeUndefined();
+
         return groupApply(value, session);
       },
       { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -230,11 +249,14 @@ describe('isolated group runner using the adapter append helper', () => {
       kind: 'committed',
       value: { kind: 'error' },
     });
+
     if (
       deleted.outcome?.kind !== 'committed' ||
       deleted.outcome.value.kind !== 'error'
-    )
+    ) {
       throw new Error('expected tombstone result');
+    }
+
     expect(deleted.outcome.value.error).toBeInstanceOf(
       StreamDeletedServiceError,
     );
@@ -262,6 +284,7 @@ describe('isolated group runner using the adapter append helper', () => {
       });
       const deleted = q.enqueue(request('deleted', 'new', ['d']), 1, 1)!;
       const healthy = q.enqueue(request('healthy', 'new', ['h']), 1, 1)!;
+
       await expect(
         runMongoGroup(
           client,
@@ -274,13 +297,19 @@ describe('isolated group runner using the adapter append helper', () => {
               value.stream,
               value.events,
             );
+
             expect(deleted.outcome).toBeUndefined();
             expect(healthy.outcome).toBeUndefined();
+
             if (value.stream === 'healthy') {
-              if (failure === 'abort') throw new Error('injected work failure');
+              if (failure === 'abort') {
+                throw new Error('injected work failure');
+              }
+
               const commit = session.commitTransaction.bind(
                 session,
               ) as () => Promise<void>;
+
               jest
                 .spyOn(session, 'commitTransaction')
                 .mockImplementation(async () => {
@@ -288,6 +317,7 @@ describe('isolated group runner using the adapter append helper', () => {
                   throw new Error('injected lost acknowledgement');
                 });
             }
+
             return result;
           },
           { maxAttempts: 1, maxCommitAttempts: 1 },
@@ -296,6 +326,7 @@ describe('isolated group runner using the adapter append helper', () => {
         outcome: failure === 'abort' ? 'aborted' : 'unknown',
       });
       const outcome = { kind: failure === 'abort' ? 'aborted' : 'unknown' };
+
       expect(deleted.outcome).toEqual(outcome);
       expect(healthy.outcome).toEqual(outcome);
       expect(
@@ -318,6 +349,7 @@ describe('isolated group runner using the adapter append helper', () => {
     });
     const deleted = q.enqueue(request('deleted', 'new', ['d']), 1, 1)!;
     const healthy = q.enqueue(request('healthy', 'new', ['h']), 1, 1)!;
+
     await db.admin().command({
       configureFailPoint: 'failCommand',
       mode: { times: 1 },
@@ -360,14 +392,18 @@ describe('isolated group runner using the adapter append helper', () => {
     const q = queue();
     const a = q.enqueue(request('rollback-a', 'new', ['a']), 1, 1)!;
     const b = q.enqueue(request('rollback-b', 'new', ['b']), 1, 1)!;
+
     await expect(
       runMongoGroup(
         client,
         q.seal(2),
         async (value, session) => {
           const result = await apply(value, session);
-          if (value.stream === 'rollback-b')
+
+          if (value.stream === 'rollback-b') {
             throw new Error('injected after both appends');
+          }
+
           return result;
         },
         { maxAttempts: 1, maxCommitAttempts: 1 },

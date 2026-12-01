@@ -37,6 +37,7 @@ function gate() {
   const promise = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   return { promise, release };
 }
 
@@ -64,6 +65,7 @@ describe('cooperative dispatcher Mongo integration', () => {
   let infrastructure: MongoInfrastructureService;
   let client: MongoClient;
   let db: Db;
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
@@ -76,8 +78,13 @@ describe('cooperative dispatcher Mongo integration', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
     infrastructure = new MongoInfrastructureService(
       uri,
       'cooperative_integration',
@@ -88,8 +95,9 @@ describe('cooperative dispatcher Mongo integration', () => {
     db = client.db('cooperative_integration');
   });
   beforeEach(async () => {
-    for (const name of ['stream_events', 'streams', 'counters'])
+    for (const name of ['stream_events', 'streams', 'counters']) {
       await db.collection(name).deleteMany({});
+    }
   });
   afterAll(async () => {
     await client?.close();
@@ -105,18 +113,23 @@ describe('cooperative dispatcher Mongo integration', () => {
     const adapter = new MongoEventStoreService();
     const gatedClient = new Proxy(client, {
       get(target, property) {
-        if (property === 'startSession')
+        if (property === 'startSession') {
           return () => {
             const session = target.startSession();
             const end = session.endSession.bind(session) as () => Promise<void>;
+
             session.endSession = async () => {
               cleaning.release();
               await finishCleanup.promise;
               await end();
             };
+
             return session;
           };
+        }
+
         const value: unknown = Reflect.get(target, property, target);
+
         return typeof value === 'function'
           ? (value.bind(target) as unknown)
           : value;
@@ -130,10 +143,13 @@ describe('cooperative dispatcher Mongo integration', () => {
         entered.release();
         const release = await mutex.acquire(1);
         const batch = finalize();
+
         if (!batch) {
           release();
+
           return;
         }
+
         const outcome = await runBorrowed(
           gatedClient,
           batch,
@@ -147,7 +163,11 @@ describe('cooperative dispatcher Mongo integration', () => {
             ),
           ownership(),
         );
-        if (outcome.cleanup === 'complete') release();
+
+        if (outcome.cleanup === 'complete') {
+          release();
+        }
+
         return outcome;
       },
     );
@@ -158,8 +178,10 @@ describe('cooperative dispatcher Mongo integration', () => {
     const rejection = expect(cancelled).rejects.toMatchObject({
       code: 'cancelled',
     });
+
     await entered.promise;
     const peer = dispatcher.enqueue(request('mutex-peer'), 1, 1);
+
     controller.abort();
     await rejection;
     blocker();
@@ -168,8 +190,10 @@ describe('cooperative dispatcher Mongo integration', () => {
       let acquired = false;
       const contender = mutex.acquire(1).then((release) => {
         acquired = true;
+
         return release;
       });
+
       await Promise.resolve();
       expect(acquired).toBe(false);
       finishCleanup.release();
@@ -182,6 +206,7 @@ describe('cooperative dispatcher Mongo integration', () => {
       .collection<{ streamName: string }>('stream_events')
       .find()
       .toArray();
+
     expect(rows.map((row) => row.streamName)).toEqual(['mutex-peer']);
     await dispatcher.shutdown(1000);
     await mutex.shutdown();
@@ -198,7 +223,11 @@ describe('cooperative dispatcher Mongo integration', () => {
         entered.release();
         await admission.promise;
         const batch = finalize();
-        if (!batch) return;
+
+        if (!batch) {
+          return;
+        }
+
         return runBorrowed(
           client,
           batch,
@@ -222,6 +251,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     const firstRejected = expect(first).rejects.toMatchObject({
       code: 'cancelled',
     });
+
     await entered.promise;
     const a = dispatcher.enqueue(request('peer-a'), 1, 1);
     const second = dispatcher.enqueue(request('cancel-b'), 1, 1, {
@@ -231,12 +261,14 @@ describe('cooperative dispatcher Mongo integration', () => {
       code: 'cancelled',
     });
     const b = dispatcher.enqueue(request('peer-b'), 1, 1);
+
     firstController.abort();
     await firstRejected;
     secondController.abort();
     await secondRejected;
     admission.release();
     const results = await Promise.all([a, b]);
+
     expect(
       results.map((r) =>
         r.kind === 'result'
@@ -249,6 +281,7 @@ describe('cooperative dispatcher Mongo integration', () => {
       .find()
       .sort({ position: 1 })
       .toArray();
+
     expect(rows.map((r) => [r.streamName, r.position])).toEqual([
       ['peer-a', 1],
       ['peer-b', 2],
@@ -267,7 +300,11 @@ describe('cooperative dispatcher Mongo integration', () => {
       (value) => value.stream,
       async (finalize, ownership) => {
         const batch = finalize();
-        if (!batch) return;
+
+        if (!batch) {
+          return;
+        }
+
         return runBorrowed(
           client,
           batch,
@@ -277,6 +314,7 @@ describe('cooperative dispatcher Mongo integration', () => {
             });
             started.release();
             await work.promise;
+
             return adapter['appendGroupMember'](
               session,
               db,
@@ -296,6 +334,7 @@ describe('cooperative dispatcher Mongo integration', () => {
       code: 'unknown',
     });
     const peer = dispatcher.enqueue(request('after-start'), 1, 1);
+
     try {
       await Promise.race([
         started.promise,
@@ -318,6 +357,7 @@ describe('cooperative dispatcher Mongo integration', () => {
       .find()
       .sort({ position: 1 })
       .toArray();
+
     expect(rows.map((r) => [r.streamName, r.position])).toEqual([
       ['started', 1],
       ['after-start', 2],

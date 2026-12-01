@@ -24,13 +24,19 @@ import { PostgresSubscriptionService } from './postgres-subscription.service';
         subscriptions: PostgresSubscriptionService,
       ) => {
         const backend = process.env.EVENT_STORE_BACKEND ?? 'postgres';
-        if (backend === 'mongodb') return new MongoEventStoreService();
-        if (backend === 'postgres')
+
+        if (backend === 'mongodb') {
+          return new MongoEventStoreService();
+        }
+
+        if (backend === 'postgres') {
           return new PostgresEventStoreService(
             infrastructure,
             protocol,
             subscriptions,
           );
+        }
+
         throw new Error(`Unknown EVENT_STORE_BACKEND: ${backend}`);
       },
     },

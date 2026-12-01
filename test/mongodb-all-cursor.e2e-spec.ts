@@ -19,6 +19,7 @@ describe.each([
   ['MongoDB', setupMongoDBBackend],
 ] as const)('%s $all subscription positions', (_name, setup) => {
   let backend: ScavengeCapableBackend;
+
   beforeAll(async () => {
     backend = await setup();
   }, 120_000);
@@ -34,17 +35,20 @@ describe.each([
       stream,
       jsonEvent({ type: 'one', data: {} }),
     );
+
     await client.appendToStream(stream, jsonEvent({ type: 'two', data: {} }));
     await client.appendToStream(stream, jsonEvent({ type: 'three', data: {} }));
     const subscription = client.subscribeToAll({
       fromPosition: first.position!,
       filter,
     });
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         ObservedEvent,
         void
       >;
+
       expect((await iterator.next()).value?.event?.type).toBe('two');
       expect((await iterator.next()).value?.event?.type).toBe('three');
     } finally {
@@ -56,23 +60,27 @@ describe.each([
     const client = backend.getClient();
     const stream = `all-batch-${randomUUID()}`;
     const filter = streamNameFilter({ prefixes: [stream] });
+
     await client.appendToStream(
       stream,
       ['one', 'two', 'three'].map((type) => jsonEvent({ type, data: {} })),
     );
     const read = client.readAll({ fromPosition: START, filter, maxCount: 3 });
     const first = (await read.next()).value as ObservedEvent | undefined;
+
     expect(first?.event?.type).toBe('one');
     expect(first?.event?.position).toBeDefined();
     const subscription = client.subscribeToAll({
       fromPosition: first!.event!.position!,
       filter,
     });
+
     try {
       const iterator = subscription[Symbol.asyncIterator]() as AsyncIterator<
         ObservedEvent,
         void
       >;
+
       expect((await iterator.next()).value?.event?.type).toBe('two');
       expect((await iterator.next()).value?.event?.type).toBe('three');
     } finally {
@@ -88,14 +96,17 @@ describe.each([
       fromPosition: { commit: 9007199254740000n, prepare: 9007199254740000n },
       filter,
     });
+
     try {
       await once(subscription, 'caughtUp');
       const pending = subscription[Symbol.asyncIterator]().next();
+
       await client.appendToStream(
         stream,
         jsonEvent({ type: 'too-early', data: {} }),
       );
       let timer: NodeJS.Timeout | undefined;
+
       try {
         expect(
           await Promise.race([
@@ -117,20 +128,24 @@ describe.each([
     const client = backend.getClient();
     const stream = `all-boundary-${randomUUID()}`;
     const filter = streamNameFilter({ prefixes: [stream] });
+
     await client.appendToStream(
       stream,
       jsonEvent({ type: 'history', data: {} }),
     );
     const start = client.subscribeToAll({ fromPosition: START, filter });
     const caughtUp = once(start, 'caughtUp');
+
     try {
       const iter = start[Symbol.asyncIterator]() as AsyncIterator<
         ObservedEvent,
         void
       >;
+
       expect((await iter.next()).value?.event?.type).toBe('history');
       await caughtUp;
       const end = client.subscribeToAll({ fromPosition: END, filter });
+
       try {
         await once(end, 'caughtUp');
         await client.appendToStream(stream, [
@@ -143,6 +158,7 @@ describe.each([
           ObservedEvent,
           void
         >;
+
         expect((await endIter.next()).value?.event?.type).toBe('live1');
         expect((await endIter.next()).value?.event?.type).toBe('live2');
       } finally {

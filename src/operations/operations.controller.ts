@@ -38,12 +38,16 @@ export class OperationsController implements OperationsControllerContract {
       },
     });
     const operation = this.stats.startOperation('startScavenge');
+
     try {
       const response = this.eventStore.startScavenge(request);
+
       operation.succeeded();
+
       return response;
     } catch (error: unknown) {
       operation.failed();
+
       if (
         error instanceof Error &&
         'code' in error &&
@@ -54,6 +58,7 @@ export class OperationsController implements OperationsControllerContract {
           message: error.message,
         });
       }
+
       throw error;
     }
   }
@@ -67,9 +72,12 @@ export class OperationsController implements OperationsControllerContract {
       },
     });
     const operation = this.stats.startOperation('stopScavenge');
+
     try {
       const response = this.eventStore.stopScavenge(request);
+
       operation.succeeded();
+
       return response;
     } catch (error: unknown) {
       operation.failed();
@@ -85,6 +93,7 @@ export class OperationsController implements OperationsControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -96,6 +105,7 @@ export class OperationsController implements OperationsControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -107,6 +117,7 @@ export class OperationsController implements OperationsControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -118,6 +129,7 @@ export class OperationsController implements OperationsControllerContract {
         request,
       },
     });
+
     return {};
   }
 
@@ -129,6 +141,7 @@ export class OperationsController implements OperationsControllerContract {
         request,
       },
     });
+
     return {};
   }
 }

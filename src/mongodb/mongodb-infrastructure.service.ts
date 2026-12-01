@@ -11,6 +11,7 @@ export class MongoInfrastructureService {
     // A numeric or tagged policy may be stronger than majority. Refuse to
     // silently replace one with a weaker or incomparable policy.
     const requested = new MongoClient(uri).options.writeConcern?.w;
+
     if (
       requested !== undefined &&
       requested !== 'majority' &&
@@ -21,6 +22,7 @@ export class MongoInfrastructureService {
         'Custom MongoDB write concern cannot be safely overridden',
       );
     }
+
     this.client = new MongoClient(uri, {
       writeConcern: { w: 'majority', j: true },
     });
@@ -32,6 +34,7 @@ export class MongoInfrastructureService {
       const events = this.client
         .db(this.databaseName)
         .collection('stream_events');
+
       await events.createIndex(
         { streamName: 1, generation: 1, revision: 1 },
         { unique: true },
@@ -41,6 +44,7 @@ export class MongoInfrastructureService {
       // may belong to the operator and must not be dropped implicitly.
       const indexes = await events.indexes();
       const legacy = indexes.find((index) => index.name === 'eventId_1');
+
       if (
         legacy?.unique &&
         Object.keys(legacy.key).length === 1 &&
@@ -50,8 +54,9 @@ export class MongoInfrastructureService {
           await events.dropIndex('eventId_1');
         } catch (error) {
           // Another upgraded instance may have dropped it concurrently.
-          if (!(error instanceof MongoServerError) || error.code !== 27)
+          if (!(error instanceof MongoServerError) || error.code !== 27) {
             throw error;
+          }
         }
       }
     } catch (error) {

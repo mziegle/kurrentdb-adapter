@@ -22,10 +22,17 @@ export function createWriteContext(
     groupDeadline ?? Infinity,
   );
   const context: WriteRequestContext = { signal: controller.signal };
-  if (Number.isFinite(deadline)) context.deadline = deadline;
+
+  if (Number.isFinite(deadline)) {
+    context.deadline = deadline;
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   const dispose = () => {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
+
     call.off('cancelled', abort);
     call.off('close', abort);
     call.off('error', abort);
@@ -35,16 +42,33 @@ export function createWriteContext(
     dispose();
   };
   const schedule = () => {
-    if (controller.signal.aborted || context.deadline === undefined) return;
+    if (controller.signal.aborted || context.deadline === undefined) {
+      return;
+    }
+
     const remaining = context.deadline - Date.now();
-    if (remaining <= 0) abort();
-    else timer = setTimeout(schedule, Math.min(remaining, 2147483647));
+
+    if (remaining <= 0) {
+      abort();
+    } else {
+      timer = setTimeout(schedule, Math.min(remaining, 2147483647));
+    }
   };
+
   call.on('cancelled', abort);
-  if (closeCancels) call.on('close', abort);
+
+  if (closeCancels) {
+    call.on('close', abort);
+  }
+
   call.on('error', abort);
-  if (call.cancelled || call.destroyed) abort();
+
+  if (call.cancelled || call.destroyed) {
+    abort();
+  }
+
   schedule();
+
   return {
     context,
     dispose,

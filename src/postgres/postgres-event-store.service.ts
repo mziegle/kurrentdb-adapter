@@ -180,6 +180,7 @@ export class PostgresEventStoreService
     );
 
     const client = await this.pool.connect();
+
     try {
       await client.query('BEGIN');
       await this.lockStreamTransaction(client, streamName);
@@ -194,8 +195,10 @@ export class PostgresEventStoreService
         options,
         currentRevision,
       );
+
       if (mismatch) {
         await client.query('ROLLBACK');
+
         return mismatch;
       }
 
@@ -213,6 +216,7 @@ export class PostgresEventStoreService
           nextRevision += 1;
 
           const parameterOffset = insertValues.length;
+
           rowPlaceholders.push(
             `($${parameterOffset + 1}, $${parameterOffset + 2}, $${parameterOffset + 3}, $${parameterOffset + 4}::uuid, $${parameterOffset + 5}::jsonb, $${parameterOffset + 6}, $${parameterOffset + 7})`,
           );
@@ -399,11 +403,13 @@ export class PostgresEventStoreService
 
   async read(request: ReadReq): Promise<ReadResp[]> {
     const options = request.options;
+
     if (!options) {
       throw new Error('Read request must include options.');
     }
 
     const streamOptionCase = this.getReadStreamOptionCase(options);
+
     if (streamOptionCase === 'None') {
       throw new InvalidArgumentServiceError(
         "'None' is not a valid EventStore.Client.Streams.ReadReq+Types+Options+StreamOptionOneofCase",
@@ -416,6 +422,7 @@ export class PostgresEventStoreService
       const streamName = decodeStreamName(
         options.stream.streamIdentifier.streamName,
       );
+
       return this.readStreamSnapshot(streamName, options);
     }
 
@@ -431,6 +438,7 @@ export class PostgresEventStoreService
     isCancelled: () => boolean,
   ): AsyncGenerator<ReadResp> {
     const options = request.options;
+
     if (!options) {
       throw new Error('Read request must include options.');
     }
@@ -440,6 +448,7 @@ export class PostgresEventStoreService
     }
 
     const streamOptionCase = this.getReadStreamOptionCase(options);
+
     if (streamOptionCase === 'None') {
       throw new InvalidArgumentServiceError(
         "'None' is not a valid EventStore.Client.Streams.ReadReq+Types+Options+StreamOptionOneofCase",
@@ -458,13 +467,16 @@ export class PostgresEventStoreService
       const streamName = decodeStreamName(
         options.stream.streamIdentifier.streamName,
       );
+
       await this.ensureStreamIsNotTombstoned(streamName);
       yield* this.subscribeToSingleStream(streamName, options, isCancelled);
+
       return;
     }
 
     if (options.all) {
       yield* this.subscribeToAll(options, isCancelled);
+
       return;
     }
 
@@ -515,6 +527,7 @@ export class PostgresEventStoreService
       if (!caughtUp) {
         const caughtUpRevision =
           (await this.getCurrentRevision(this.pool, streamName)) ?? -1;
+
         nextRevisionExclusive = Math.max(
           nextRevisionExclusive,
           caughtUpRevision,
@@ -642,6 +655,7 @@ export class PostgresEventStoreService
 
       if (!caughtUp) {
         const caughtUpPosition = await this.getCurrentGlobalPosition();
+
         nextPositionExclusive = Math.max(
           nextPositionExclusive,
           caughtUpPosition ?? -1,
@@ -679,11 +693,13 @@ export class PostgresEventStoreService
 
   async delete(request: DeleteReq): Promise<DeleteResp> {
     const options = request.options;
+
     if (!options?.streamIdentifier?.streamName) {
       throw new Error('Delete request is missing a stream identifier.');
     }
 
     const streamName = decodeStreamName(options.streamIdentifier.streamName);
+
     await this.ensureStreamIsNotTombstoned(streamName);
     const client = await this.pool.connect();
 
@@ -700,6 +716,7 @@ export class PostgresEventStoreService
         currentRevision,
         streamName,
       );
+
       if (mismatch) {
         await client.query('ROLLBACK');
         throw mismatch;
@@ -707,6 +724,7 @@ export class PostgresEventStoreService
 
       if (currentRevision === null) {
         await client.query('COMMIT');
+
         return { noPosition: {} };
       }
 
@@ -757,6 +775,7 @@ export class PostgresEventStoreService
 
   async tombstone(request: TombstoneReq): Promise<TombstoneResp> {
     const options = request.options;
+
     if (!options?.streamIdentifier?.streamName) {
       throw new Error('Tombstone request is missing a stream identifier.');
     }
@@ -771,6 +790,7 @@ export class PostgresEventStoreService
         streamName,
         client,
       );
+
       if (alreadyTombstoned) {
         await client.query('ROLLBACK');
         throw new StreamDeletedServiceError(streamName);
@@ -786,6 +806,7 @@ export class PostgresEventStoreService
         currentRevision,
         streamName,
       );
+
       if (mismatch) {
         await client.query('ROLLBACK');
         throw mismatch;
@@ -920,6 +941,7 @@ export class PostgresEventStoreService
     streamName: string,
   ): Promise<number | null> {
     const streamState = await this.getStreamRetentionPolicy(client, streamName);
+
     return getReadableCurrentRevision(streamState);
   }
 
@@ -950,6 +972,7 @@ export class PostgresEventStoreService
 
     if (policyResult.rows.length > 0) {
       const row = policyResult.rows[0];
+
       return {
         currentGeneration: toNumber(row.current_generation ?? 0),
         currentRevision:
@@ -1015,6 +1038,7 @@ export class PostgresEventStoreService
     }
 
     const streamState = await this.getReadStreamSnapshotState(streamName);
+
     if (getReadableCurrentRevision(streamState) === null) {
       return [
         {
@@ -1039,6 +1063,7 @@ export class PostgresEventStoreService
     ];
     let whereClause =
       'WHERE events.stream_name = $1 AND events.stream_generation = $2';
+
     if (boundary !== null) {
       params.push(boundary);
       whereClause += ` AND events.stream_revision ${comparator} $${
@@ -1170,6 +1195,7 @@ export class PostgresEventStoreService
 
     const params: Array<number | string> = [];
     const whereClauses: string[] = [];
+
     if (boundary !== null) {
       params.push(boundary);
       whereClauses.push(
@@ -1183,6 +1209,7 @@ export class PostgresEventStoreService
         params,
         'events',
       );
+
       whereClauses.push(filterClause.sql);
     }
 
@@ -1220,6 +1247,7 @@ export class PostgresEventStoreService
         },
         'ReadAll snapshot empty, returning caughtUp',
       );
+
       return [
         {
           // Emit a terminal frame so clients don't see an entirely empty
@@ -1242,11 +1270,13 @@ export class PostgresEventStoreService
       this.pool,
       streamName,
     );
+
     if (getReadableCurrentRevision(streamState) === null) {
       return -1;
     }
 
     const stream = options.stream;
+
     if (!stream) {
       return -1;
     }
@@ -1266,6 +1296,7 @@ export class PostgresEventStoreService
     options: NonNullable<ReadReq['options']>,
   ): Promise<number> {
     const all = options.all;
+
     if (!all) {
       return -1;
     }
@@ -1323,6 +1354,7 @@ export class PostgresEventStoreService
 
     if (filter) {
       const filterClause = this.buildReadFilterClause(filter, params, 'events');
+
       whereClauses.push(filterClause.sql);
     }
 
@@ -1366,6 +1398,7 @@ export class PostgresEventStoreService
     if (prefixes.length > 0) {
       const likePredicates = prefixes.map((prefix) => {
         params.push(`${prefix}%`);
+
         return `${columnSql} LIKE $${params.length}`;
       });
 
@@ -1376,6 +1409,7 @@ export class PostgresEventStoreService
 
     if (expression.regex.length > 0) {
       params.push(expression.regex);
+
       return {
         sql: `${columnSql} ~ $${params.length}`,
       };
@@ -1455,6 +1489,7 @@ export class PostgresEventStoreService
     try {
       while (!activeScavenge.cancelled) {
         const deletedCount = await this.deleteScavengedBatch();
+
         if (deletedCount === 0) {
           return;
         }
@@ -1675,6 +1710,7 @@ export class PostgresEventStoreService
     options: NonNullable<ReadReq['options']>,
   ): number | null {
     const stream = options.stream;
+
     if (!stream) {
       return null;
     }
@@ -1702,12 +1738,14 @@ export class PostgresEventStoreService
     options: NonNullable<ReadReq['options']>,
   ): number | null {
     const all = options.all;
+
     if (!all) {
       return null;
     }
 
     if (all.position !== undefined) {
       const commitPosition = toNumber(all.position.commitPosition);
+
       return isBackwardsRead(options.readDirection)
         ? commitPosition - 1
         : commitPosition;

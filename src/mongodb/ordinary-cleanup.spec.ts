@@ -12,6 +12,7 @@ test('marks cleanup complete only after endSession resolves', async () => {
     },
     outcome,
   );
+
   expect(outcome.cleanup).toBe('unconfirmed');
   finish();
   await pending;
@@ -21,6 +22,7 @@ test('marks cleanup complete only after endSession resolves', async () => {
 test('retains unconfirmed and propagates endSession failure', async () => {
   const outcome: OrdinaryCleanup = { cleanup: 'unconfirmed' };
   const error = new Error('cleanup');
+
   await expect(
     endOrdinarySession({ endSession: () => Promise.reject(error) }, outcome),
   ).rejects.toBe(error);

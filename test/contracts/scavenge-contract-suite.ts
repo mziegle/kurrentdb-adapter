@@ -118,6 +118,7 @@ export function registerScavengeContractSuite(
       ).resolves.toHaveLength(2);
 
       const scavengeResult = await backend.startScavenge();
+
       expect(scavengeResult.scavengeId).not.toHaveLength(0);
 
       await waitFor(async () => {
@@ -162,6 +163,7 @@ export function registerScavengeContractSuite(
       ]);
 
       const scavengeResult = await backend.startScavenge();
+
       expect(scavengeResult.scavengeId).not.toHaveLength(0);
 
       await waitFor(async () => {
@@ -196,6 +198,7 @@ export function registerScavengeContractSuite(
       ).resolves.toHaveLength(2);
 
       const scavengeResult = await backend.startScavenge();
+
       expect(scavengeResult.scavengeId).not.toHaveLength(0);
 
       await waitFor(async () => {
@@ -222,6 +225,7 @@ async function readAllEventsForStream(
   });
 
   const received: Array<{ type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;
@@ -247,6 +251,7 @@ async function readStreamEvents(
   });
 
   const received: Array<{ type: string; data: unknown }> = [];
+
   for await (const { event } of events) {
     if (!event) {
       continue;
@@ -271,6 +276,7 @@ async function waitFor(
   while (Date.now() < deadline) {
     try {
       await assertion();
+
       return;
     } catch (error) {
       if (Date.now() + intervalMs >= deadline) {

@@ -8,6 +8,7 @@ describe('test-only durable fence tracer', () => {
   let container: StartedTestContainer;
   let a: MongoClient;
   let b: MongoClient;
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
@@ -20,19 +21,29 @@ describe('test-only durable fence tracer', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})",
     ]);
-    if (init.exitCode) throw new Error(init.output);
+
+    if (init.exitCode) {
+      throw new Error(init.output);
+    }
+
     const election = await container.exec([
       'mongosh',
       '--quiet',
       '--eval',
       'while (!db.hello().isWritablePrimary) { sleep(200); }',
     ]);
-    if (election.exitCode) throw new Error(election.output);
+
+    if (election.exitCode) {
+      throw new Error(election.output);
+    }
+
     const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
     a = new MongoClient(uri);
     b = new MongoClient(uri);
     await Promise.all([a.connect(), b.connect()]);
     const db = a.db('fence');
+
     await db
       .collection<{
         _id: string;
@@ -90,6 +101,7 @@ describe('test-only durable fence tracer', () => {
       () => 'committed',
       (error: Error) => error.message,
     );
+
     await expect(
       oldQueue.run(() => protectedWrite(a, db, old, 'overflow')),
     ).rejects.toThrow('admission full');
@@ -102,6 +114,7 @@ describe('test-only durable fence tracer', () => {
         old.epoch,
         'new-queue',
       );
+
       await Promise.all([
         newQueue.run(() => protectedWrite(b, b.db('fence'), next, 'new-1')),
         newQueue.run(() => protectedWrite(b, b.db('fence'), next, 'new-2')),
@@ -117,6 +130,7 @@ describe('test-only durable fence tracer', () => {
       .find({}, { readConcern: { level: 'majority' } })
       .sort({ position: 1 })
       .toArray();
+
     expect(events.map(({ name, position }) => ({ name, position }))).toEqual([
       { name: 'new-1', position: 1 },
       { name: 'new-2', position: 2 },
@@ -152,6 +166,7 @@ describe('test-only durable fence tracer', () => {
       .find({}, { readConcern: { level: 'majority' } })
       .sort({ position: 1 })
       .toArray();
+
     expect(events).toHaveLength(successes);
     expect(new Set(events.map((event) => event.name)).size).toBe(successes);
     expect(events.map((event) => event.position)).toEqual(
@@ -180,6 +195,7 @@ describe('test-only durable fence tracer', () => {
       started();
       await gate;
     });
+
     await Promise.race([
       entered,
       new Promise<never>((_, reject) =>
@@ -187,6 +203,7 @@ describe('test-only durable fence tracer', () => {
       ),
     ]);
     const next = await acquire(b.db('fence'), old.owner, old.epoch, 'takeover');
+
     resume();
     await expect(pending).rejects.toThrow();
     await protectedWrite(b, b.db('fence'), next, 'takeover-event');
@@ -198,6 +215,7 @@ describe('test-only durable fence tracer', () => {
     const db = a.db('fence');
     const old = await acquire(db, null, 0, 'snapshot-old');
     const session = a.startSession();
+
     try {
       session.startTransaction({ writeConcern: { w: 'majority', j: true } });
       expect(
@@ -230,6 +248,7 @@ describe('test-only durable fence tracer', () => {
       ): outcome is PromiseFulfilledResult<{ owner: string; epoch: number }> =>
         outcome.status === 'fulfilled',
     );
+
     expect(winners).toHaveLength(1);
     const token = winners[0].value;
     const writes = await Promise.allSettled(
@@ -248,6 +267,7 @@ describe('test-only durable fence tracer', () => {
       .find()
       .sort({ position: 1 })
       .toArray();
+
     expect(stored.length).toBe(
       writes.filter((item) => item.status === 'fulfilled').length,
     );
@@ -258,8 +278,10 @@ describe('test-only durable fence tracer', () => {
   });
   it('invalidates an old owner after a conditional durable takeover', async () => {
     const first = await acquire(a.db('fence'), null, 0, 'old');
+
     expect(first).toEqual({ owner: 'old', epoch: 1 });
     const next = await acquire(b.db('fence'), first.owner, first.epoch, 'new');
+
     expect(next).toEqual({ owner: 'new', epoch: 2 });
     await expect(
       protectedWrite(a, a.db('fence'), first, 'stale'),

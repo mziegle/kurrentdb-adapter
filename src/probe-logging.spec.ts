@@ -21,6 +21,7 @@ describe('probe request logging', () => {
     ).logIncomingProbe;
     const socket = {} as Socket;
     const secret = 'probe-secret-892';
+
     log(socket, Buffer.from(`GET /info HTTP/1.1?token=${secret}\r\n\r\n`));
     log(
       socket,
@@ -30,6 +31,7 @@ describe('probe request logging', () => {
     );
     log(socket, Buffer.from(`unknown-${secret}`));
     const output = logs.join('\n');
+
     expect(output).toContain('HTTP unhandled');
     expect(output).not.toContain(secret);
     expect(output).not.toContain(Buffer.from(secret).toString('hex'));

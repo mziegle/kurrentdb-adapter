@@ -30,9 +30,14 @@ describe('actual adapter gRPC receive limit', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     port = await getFreePort();
     const internalPort = await getFreePort();
+
     server = spawn(
       process.execPath,
       ['-r', 'ts-node/register', join(__dirname, '../src/main.ts')],
@@ -52,39 +57,56 @@ describe('actual adapter gRPC receive limit', () => {
     );
     const capture = (chunk: Buffer) => {
       const text = chunk.toString();
+
       payloadLogged ||= (output.slice(-999) + text).includes('x'.repeat(1000));
       output = (output + text).slice(-16384);
     };
+
     server.stdout!.on('data', capture);
     server.stderr!.on('data', capture);
     const until = Date.now() + 30000;
+
     while (true) {
-      if (server.exitCode !== null) throw new Error(`server exited: ${output}`);
+      if (server.exitCode !== null) {
+        throw new Error(`server exited: ${output}`);
+      }
+
       const ready = await new Promise<boolean>((resolve) => {
         const socket = connect(port, '127.0.0.1');
+
         socket.once('connect', () => {
           socket.destroy();
           resolve(true);
         });
         socket.once('error', () => resolve(false));
       });
-      if (ready) break;
-      if (Date.now() > until)
+
+      if (ready) {
+        break;
+      }
+
+      if (Date.now() > until) {
         throw new Error(`server startup timed out: ${output}`);
+      }
+
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+
     client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
   });
 
   afterAll(async () => {
     await client?.dispose();
+
     if (server && server.exitCode === null) {
       const exited = new Promise<void>((resolve) =>
         server.once('exit', () => resolve()),
       );
+
       server.kill('SIGTERM');
       await exited;
     }
+
     await mongo?.stop();
   });
 
@@ -100,8 +122,10 @@ describe('actual adapter gRPC receive limit', () => {
         timeout: 15000,
       },
     );
+
     expect(result.status).toBe(1);
     const logs = result.stdout + result.stderr;
+
     expect(logs).toContain('GRPC_MAX_RECEIVE_MESSAGE_BYTES');
     expect(logs.length).toBeLessThan(5000);
     expect(logs).not.toContain(invalid);
@@ -125,11 +149,18 @@ describe('actual adapter gRPC receive limit', () => {
         }),
       ),
     );
+
     expect(results.every((result) => result.success)).toBe(true);
+
     for (const [group, events] of groups.entries()) {
       const ids: string[] = [];
-      for await (const { event } of client.readStream(`parallel-${group}`))
-        if (event) ids.push(event.id);
+
+      for await (const { event } of client.readStream(`parallel-${group}`)) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids).toEqual(events.map((event) => event.id));
     }
   });
@@ -156,6 +187,7 @@ describe('actual adapter gRPC receive limit', () => {
         ).unref(),
       ),
     ]);
+
     expect(result.ok).toBe(false);
     expect(result.error.length).toBeLessThan(1000);
     expect(result.error).toMatch(
@@ -164,13 +196,19 @@ describe('actual adapter gRPC receive limit', () => {
     await client.dispose();
     client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
     const event = jsonEvent({ type: 'normal', data: { value: 42 } });
+
     expect(
       (await client.appendToStream('normal', event, { streamState: NO_STREAM }))
         .success,
     ).toBe(true);
     const ids: string[] = [];
-    for await (const { event: read } of client.readStream('normal'))
-      if (read) ids.push(read.id);
+
+    for await (const { event: read } of client.readStream('normal')) {
+      if (read) {
+        ids.push(read.id);
+      }
+    }
+
     expect(ids).toEqual([event.id]);
     expect(payloadLogged).toBe(false);
   });

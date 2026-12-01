@@ -51,6 +51,7 @@ describe('MongoDB feature negotiation', () => {
     const subscription = backend
       .getClient()
       .subscribeToPersistentSubscriptionToStream('stream', 'unsupported');
+
     try {
       await expect(subscription[Symbol.asyncIterator]().next()).rejects.toThrow(
         /unimplemented|unsupported/i,

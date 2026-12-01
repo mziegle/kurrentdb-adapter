@@ -29,6 +29,7 @@ it('on shutdown signals drains the proxy before closing the application only onc
   ).registerProxyShutdown;
   const signals = new (await import('node:events')).EventEmitter();
   const upstream = createServer();
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -37,14 +38,17 @@ it('on shutdown signals drains the proxy before closing the application only onc
     {} as AdapterStatsService,
   );
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   client.resume();
   await once(client, 'connect');
   let listeningAtClose = true;
   const appClosed = jest.fn(() => {
     listeningAtClose = proxy.listening;
+
     return Promise.resolve();
   });
   let unregister = () => {};
+
   try {
     unregister = register(proxy, { close: appClosed }, signals, 100);
     signals.emit('SIGTERM');
@@ -75,8 +79,10 @@ it('reports a Mongo client close rejection through the shutdown handler', async 
   const closeCalled = new Promise<void>((resolve) => {
     called = resolve;
   });
+
   jest.spyOn(service['infrastructure'], 'close').mockImplementation(() => {
     called();
+
     return Promise.reject(new Error('close failed'));
   });
   const unregister = main.registerProxyShutdown(
@@ -85,6 +91,7 @@ it('reports a Mongo client close rejection through the shutdown handler', async 
     signals,
     100,
   );
+
   try {
     signals.emit('SIGTERM');
     await closeCalled;
@@ -148,20 +155,24 @@ it.each([
       { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
     );
     const messages: unknown[] = [];
+
     child.on('message', (message) => messages.push(message));
     const exited = new Promise<[number | null, NodeJS.Signals | null]>(
       (resolve) =>
         child.once('exit', (code, signal) => resolve([code, signal])),
     );
     const timer = setTimeout(() => child.kill('SIGKILL'), 8000);
+
     try {
       await once(child, 'message');
       child.kill('SIGTERM');
       const [code, signal] = await exited;
+
       expect(signal).toBeNull();
       expect(code).toBe(expected);
       expect(messages).toContain('shutdown-returned');
       expect(messages).toContain('client-close');
+
       if (mode === 'drain') {
         expect(messages.indexOf('shutdown-returned')).toBeLessThan(
           messages.indexOf('release'),
@@ -172,8 +183,10 @@ it.each([
       }
     } finally {
       clearTimeout(timer);
-      if (child.exitCode === null && child.signalCode === null)
+
+      if (child.exitCode === null && child.signalCode === null) {
         child.kill('SIGKILL');
+      }
     }
   },
   10000,
@@ -203,11 +216,13 @@ it('terminates on a second real signal when application close hangs', async () =
     ],
     { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
   );
+
   try {
     await once(child, 'message');
     child.kill('SIGTERM');
     await once(child, 'message');
     const exited = once(child, 'exit');
+
     child.kill('SIGINT');
     const result = await Promise.race([
       exited,
@@ -215,6 +230,7 @@ it('terminates on a second real signal when application close hangs', async () =
         setTimeout(() => reject(new Error('second signal ignored')), 1000),
       ),
     ]);
+
     expect(result[0]).toBe(1);
   } finally {
     child.kill('SIGKILL');
@@ -230,6 +246,7 @@ it('shuts down the app once on a post-listen server error', async () => {
   const signals = new (await import('node:events')).EventEmitter();
   const close = jest.fn().mockResolvedValue(undefined);
   const unregister = main.registerProxyShutdown(proxy, { close }, signals, 10);
+
   try {
     proxy.emit('error', new Error('secret payload'));
     proxy.emit('error', new Error('another secret'));
@@ -245,6 +262,7 @@ it('shuts down the app once on a post-listen server error', async () => {
 
 it('bounds shutdown of an established proxy connection without touching another server', async () => {
   const upstream = createServer((socket) => socket.resume());
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -253,14 +271,17 @@ it('bounds shutdown of an established proxy connection without touching another 
     {} as AdapterStatsService,
   );
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   client.resume();
   try {
     const accepted = once(upstream, 'connection');
+
     client.write('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
     const [peer] = (await accepted) as [Socket];
     const peerClosed = once(peer, 'close');
     const closed = once(client, 'close');
     const shutdown = shutdownProxy(proxy, 150);
+
     expect(shutdownProxy(proxy, 150)).toBe(shutdown);
     expect(proxy.listening).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -282,9 +303,11 @@ it('bounds shutdown of an established proxy connection without touching another 
 it('forwards a response after the client half-closes', async () => {
   const upstream = createServer({ allowHalfOpen: true }, (socket) => {
     const chunks: Buffer[] = [];
+
     socket.on('data', (chunk: Buffer) => chunks.push(chunk));
     socket.on('end', () => socket.end(Buffer.concat(chunks)));
   });
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -297,6 +320,7 @@ it('forwards a response after the client half-closes', async () => {
     '127.0.0.1',
   );
   const chunks: Buffer[] = [];
+
   client.on('data', (chunk: Buffer) => chunks.push(chunk));
   try {
     client.end('hello');
@@ -317,6 +341,7 @@ it('bounds queued upstream writes while a loopback reader is stalled', async () 
     socket.on('data', (chunk: Buffer) => received.push(chunk));
     socket.pause();
   });
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const port = (upstream.address() as AddressInfo).port;
@@ -336,18 +361,25 @@ it('bounds queued upstream writes while a loopback reader is stalled', async () 
       ...args: Parameters<Socket['write']>
     ) {
       const result = Reflect.apply(original, this, args);
-      if (this.remotePort === port) peak = Math.max(peak, this.writableLength);
+
+      if (this.remotePort === port) {
+        peak = Math.max(peak, this.writableLength);
+      }
+
       return result;
     });
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   try {
     const payload = Buffer.alloc(16 * 1024 * 1024, 42);
+
     client.end(payload);
     await new Promise((resolve) => setTimeout(resolve, 800));
     expect(peak).toBeGreaterThan(0);
     expect(peak).toBeLessThan(1024 * 1024);
     expect(receiver).toBeDefined();
     const ended = once(receiver!, 'end');
+
     receiver!.resume();
     await ended;
     expect(Buffer.concat(received).equals(payload)).toBe(true);
@@ -362,12 +394,17 @@ it('bounds queued upstream writes while a loopback reader is stalled', async () 
 
 it('preserves a large upstream response through a stalled client and half-close', async () => {
   const payload = Buffer.allocUnsafe(8 * 1024 * 1024);
-  for (let i = 0; i < payload.length; i++) payload[i] = i % 251;
+
+  for (let i = 0; i < payload.length; i++) {
+    payload[i] = i % 251;
+  }
+
   let peer: Socket | undefined;
   const upstream = createServer({ allowHalfOpen: true }, (socket) => {
     peer = socket;
     socket.once('data', () => socket.end(payload));
   });
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -386,11 +423,16 @@ it('preserves a large upstream response through a stalled client and half-close'
       ...args: Parameters<Socket['write']>
     ) {
       const result = Reflect.apply(original, this, args);
-      if (this.localPort === port) peak = Math.max(peak, this.writableLength);
+
+      if (this.localPort === port) {
+        peak = Math.max(peak, this.writableLength);
+      }
+
       return result;
     });
   const client = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
   const chunks: Buffer[] = [];
+
   try {
     client.write('request');
     client.pause();
@@ -413,6 +455,7 @@ it('preserves a large upstream response through a stalled client and half-close'
 
 it('closes the upstream when the client resets while a reader is stalled', async () => {
   const upstream = createServer((socket) => socket.pause());
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -421,12 +464,16 @@ it('closes the upstream when the client resets while a reader is stalled', async
     {} as AdapterStatsService,
   );
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   try {
     const accepted = once(upstream, 'connection');
+
     client.write('request');
     const [peer] = (await accepted) as [Socket];
+
     peer.on('error', () => {});
     const closed = once(peer, 'close');
+
     client.resetAndDestroy();
     peer.resume();
     await closed;
@@ -440,6 +487,7 @@ it('closes the upstream when the client resets while a reader is stalled', async
 it('rejects excess silent connections and admits another after close', async () => {
   process.env.PROXY_MAX_CONNECTIONS = '1';
   const upstream = createServer();
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -449,8 +497,10 @@ it('rejects excess silent connections and admits another after close', async () 
   );
   const port = (proxy.address() as AddressInfo).port;
   const first = connect(port, '127.0.0.1');
+
   await once(first, 'connect');
   const second = connect(port, '127.0.0.1');
+
   try {
     await Promise.race([
       once(second, 'close'),
@@ -464,6 +514,7 @@ it('rejects excess silent connections and admits another after close', async () 
     first.destroy();
     await new Promise((resolve) => setTimeout(resolve, 50));
     const third = connect(port, '127.0.0.1');
+
     await once(third, 'connect');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(third.destroyed).toBe(false);
@@ -480,6 +531,7 @@ it('rejects excess silent connections and admits another after close', async () 
 it('closes a slow partial HTTP/2 preface at the absolute deadline', async () => {
   process.env.PROXY_PREFACE_TIMEOUT_MS = '150';
   const upstream = createServer((socket) => socket.resume());
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -488,10 +540,12 @@ it('closes a slow partial HTTP/2 preface at the absolute deadline', async () => 
     {} as AdapterStatsService,
   );
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   try {
     await once(client, 'connect');
     const closed = once(client, 'close');
     const interval = setInterval(() => client.write('P'), 30);
+
     try {
       await Promise.race([
         closed,
@@ -517,6 +571,7 @@ it('keeps an established HTTP/2 connection open past the preface deadline', asyn
   process.env.PROXY_PREFACE_TIMEOUT_MS = '150';
   const http2 = await import('node:http2');
   const upstream = http2.createServer();
+
   upstream.on('stream', (stream) => {
     stream.respond({ ':status': 200 });
     stream.end('ok');
@@ -531,12 +586,14 @@ it('keeps an established HTTP/2 connection open past the preface deadline', asyn
   const session = http2.connect(
     `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
   );
+
   try {
     await once(session, 'remoteSettings');
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(session.closed).toBe(false);
     const request = session.request({ ':path': '/' });
     const chunks: Buffer[] = [];
+
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     await once(request, 'end');
     expect(Buffer.concat(chunks).toString()).toBe('ok');
@@ -573,6 +630,7 @@ it.each([
 it('drains a silent connection on server close when its deadline expires', async () => {
   process.env.PROXY_PREFACE_TIMEOUT_MS = '100';
   const upstream = createServer();
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startProbeProxy(
@@ -581,9 +639,11 @@ it('drains a silent connection on server close when its deadline expires', async
     {} as AdapterStatsService,
   );
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
+
   try {
     await once(client, 'connect');
     const stopped = once(proxy, 'close');
+
     proxy.close();
     await Promise.race([
       stopped,

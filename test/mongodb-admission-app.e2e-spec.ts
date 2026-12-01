@@ -22,6 +22,7 @@ describe('Mongo shared admission through AppModule', () => {
   let uri: string;
   const previous = { ...process.env };
   let savedExitCode: typeof process.exitCode;
+
   beforeEach(() => {
     savedExitCode = process.exitCode;
   });
@@ -41,7 +42,11 @@ describe('Mongo shared admission through AppModule', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
   });
   afterAll(async () => {
@@ -82,7 +87,9 @@ describe('Mongo shared admission through AppModule', () => {
         url: `127.0.0.1:${port}`,
       },
     });
+
     await app.listen();
+
     return {
       app,
       client: KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`,
@@ -93,6 +100,7 @@ describe('Mongo shared admission through AppModule', () => {
 
   it('isolates a committed ordinary append whose session cleanup fails', async () => {
     const { app, client, backend, mongo } = await start('cleanup_correlated');
+
     Object.defineProperty(backend, 'admission', { value: undefined });
     const original = mongo.startSession.bind(
       mongo,
@@ -118,8 +126,10 @@ describe('Mongo shared admission through AppModule', () => {
       .spyOn(mongo, 'startSession')
       .mockImplementation((options) => {
         const session = original(options);
+
         spy.mockRestore();
         const end = session.endSession.bind(session) as () => Promise<void>;
+
         jest.spyOn(session, 'endSession').mockImplementation(async () => {
           await end();
           driverCleaned = true;
@@ -127,10 +137,12 @@ describe('Mongo shared admission through AppModule', () => {
           await gate;
           throw new Error('injected cleanup failure');
         });
+
         return session;
       });
     const failedEvent = jsonEvent({ type: 'committed', data: {} });
     const peerEvent = jsonEvent({ type: 'peer', data: {} });
+
     try {
       const failed = client
         .appendToStream('cleanup-target', failedEvent, {
@@ -141,30 +153,36 @@ describe('Mongo shared admission through AppModule', () => {
           () => null,
           (error: unknown) => error,
         );
+
       await entered;
       const peerSpy = jest
         .spyOn(mongo, 'startSession')
         .mockImplementationOnce((options) => {
           const session = original(options);
+
           peerSpy.mockRestore();
           const end = session.endSession.bind(session) as () => Promise<void>;
+
           jest.spyOn(session, 'endSession').mockImplementation(async () => {
             await end();
             peerEnter();
             await peerGate;
           });
+
           return session;
         });
       const peer = client.appendToStream('cleanup-peer', peerEvent, {
         streamState: NO_STREAM,
         deadline: 5000,
       });
+
       await peerEntered;
       release();
       expect(await failed).toBeInstanceOf(UnknownError);
       peerRelease();
       expect((await peer).success).toBe(true);
       const later = jsonEvent({ type: 'later', data: {} });
+
       expect(
         (
           await client.appendToStream('cleanup-later', later, {
@@ -174,8 +192,13 @@ describe('Mongo shared admission through AppModule', () => {
         ).success,
       ).toBe(true);
       const ids: string[] = [];
-      for await (const { event } of client.readAll())
-        if (event) ids.push(event.id);
+
+      for await (const { event } of client.readAll()) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids.filter((id) => id === failedEvent.id)).toHaveLength(1);
       expect(ids.filter((id) => id === peerEvent.id)).toHaveLength(1);
       expect(ids.filter((id) => id === later.id)).toHaveLength(1);
@@ -185,7 +208,10 @@ describe('Mongo shared admission through AppModule', () => {
       spy.mockRestore();
       await client.dispose();
       await app.close();
-      if (driverCleaned) await mongo.close();
+
+      if (driverCleaned) {
+        await mongo.close();
+      }
     }
   });
 
@@ -194,6 +220,7 @@ describe('Mongo shared admission through AppModule', () => {
     const spy = jest.spyOn(mongo, 'startSession').mockImplementationOnce(() => {
       throw new Error('injected session start failure');
     });
+
     try {
       await expect(
         client.deleteStream('failed', { deadline: 2000 }),
@@ -205,10 +232,16 @@ describe('Mongo shared admission through AppModule', () => {
         streamState: NO_STREAM,
         deadline: 3000,
       });
+
       expect(result.success).toBe(true);
       const ids: string[] = [];
-      for await (const { event: read } of client.readStream('session-peer'))
-        if (read) ids.push(read.id);
+
+      for await (const { event: read } of client.readStream('session-peer')) {
+        if (read) {
+          ids.push(read.id);
+        }
+      }
+
       expect(ids).toEqual([event.id]);
     } finally {
       spy.mockRestore();
@@ -220,8 +253,10 @@ describe('Mongo shared admission through AppModule', () => {
   it('rejects an over-capacity write without affecting a later peer', async () => {
     const { app, client, backend } = await start('admission_capacity_peer');
     const release = await backend['admission']!.acquire(16 * 1024 * 1024 - 1);
+
     try {
       const rejectedEvent = jsonEvent({ type: 'capacity', data: {} });
+
       await expect(
         client.appendToStream('capacity-rejected', rejectedEvent, {
           streamState: NO_STREAM,
@@ -230,6 +265,7 @@ describe('Mongo shared admission through AppModule', () => {
       ).rejects.toThrow();
       release();
       const peer = jsonEvent({ type: 'peer', data: {} });
+
       expect(
         (
           await client.appendToStream('capacity-peer', peer, {
@@ -239,8 +275,13 @@ describe('Mongo shared admission through AppModule', () => {
         ).success,
       ).toBe(true);
       const ids: string[] = [];
-      for await (const { event } of client.readAll())
-        if (event) ids.push(event.id);
+
+      for await (const { event } of client.readAll()) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids.filter((id) => id === rejectedEvent.id)).toHaveLength(0);
       expect(ids.filter((id) => id === peer.id)).toHaveLength(1);
     } finally {
@@ -254,6 +295,7 @@ describe('Mongo shared admission through AppModule', () => {
     const { app, client, backend } = await start('admission_cancel_peer');
     const release = await backend['admission']!.acquire(1);
     const acquire = jest.spyOn(backend['admission']!, 'acquire');
+
     try {
       const expiredEvent = jsonEvent({ type: 'expired', data: {} });
       const expired = client
@@ -270,15 +312,23 @@ describe('Mongo shared admission through AppModule', () => {
         streamState: NO_STREAM,
         deadline: 5000,
       });
-      for (let i = 0; i < 120 && acquire.mock.calls.length < 2; i++)
+
+      for (let i = 0; i < 120 && acquire.mock.calls.length < 2; i++) {
         await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
       expect(acquire).toHaveBeenCalledTimes(2);
       expect(await expired).toBe('error');
       release();
       expect((await peer).success).toBe(true);
       const ids: string[] = [];
-      for await (const { event } of client.readAll())
-        if (event) ids.push(event.id);
+
+      for await (const { event } of client.readAll()) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids.filter((id) => id === expiredEvent.id)).toHaveLength(0);
       expect(ids.filter((id) => id === peerEvent.id)).toHaveLength(1);
     } finally {
@@ -291,17 +341,22 @@ describe('Mongo shared admission through AppModule', () => {
 
   it('stops a scavenge waiting for admission and leaves a peer write usable', async () => {
     const { app, client, backend } = await start('admission_scavenge_stop');
+
     await client.appendToStream('seed', jsonEvent({ type: 'seed', data: {} }), {
       streamState: NO_STREAM,
     });
     const release = await backend['admission']!.acquire(1);
+
     try {
       const acquire = jest.spyOn(backend['admission']!, 'acquire');
       const close = jest.spyOn(AbstractCursor.prototype, 'close');
       const { scavengeId } = backend.startScavenge();
       const task = backend['scavenges'].get(scavengeId)!.task!;
-      for (let i = 0; i < 200 && acquire.mock.calls.length === 0; i++)
+
+      for (let i = 0; i < 200 && acquire.mock.calls.length === 0; i++) {
         await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
       expect(acquire).toHaveBeenCalled();
       backend.stopScavenge({ options: { scavengeId } });
       await Promise.race([
@@ -319,6 +374,7 @@ describe('Mongo shared admission through AppModule', () => {
       acquire.mockRestore();
       release();
       const peer = jsonEvent({ type: 'peer', data: {} });
+
       expect(
         (
           await client.appendToStream('scavenge-peer', peer, {
@@ -328,8 +384,13 @@ describe('Mongo shared admission through AppModule', () => {
         ).success,
       ).toBe(true);
       const ids: string[] = [];
-      for await (const { event } of client.readStream('scavenge-peer'))
-        if (event) ids.push(event.id);
+
+      for await (const { event } of client.readStream('scavenge-peer')) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids).toEqual([peer.id]);
     } finally {
       jest.restoreAllMocks();

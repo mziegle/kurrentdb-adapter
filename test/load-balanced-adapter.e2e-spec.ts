@@ -106,6 +106,7 @@ describe('Adapter load-balanced concurrency', () => {
 
     if (originalPostgresUrl === undefined) {
       delete process.env.POSTGRES_URL;
+
       return;
     }
 
@@ -114,6 +115,7 @@ describe('Adapter load-balanced concurrency', () => {
 
   async function readStreamPayloads<T>(streamName: string): Promise<T[]> {
     const events: T[] = [];
+
     for await (const resolved of firstInstance.client.readStream(streamName, {
       fromRevision: START,
       maxCount: 512,

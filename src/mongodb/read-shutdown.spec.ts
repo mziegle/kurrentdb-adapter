@@ -2,6 +2,7 @@ import { MongoEventStoreService } from './mongodb-event-store.service';
 import { ReadReq } from '../interfaces/streams';
 
 let savedExitCode: typeof process.exitCode;
+
 beforeEach(() => {
   savedExitCode = process.exitCode;
   process.exitCode = 0;
@@ -20,13 +21,16 @@ test.each([
   const work = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   service['liveReads'].add(work);
   const close = jest
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     const shutdown = service.onModuleDestroy();
+
     setTimeout(release, delay);
     await jest.advanceTimersByTimeAsync(1000);
     await shutdown;
@@ -42,6 +46,7 @@ test.each([
 
 test('shutdown rejects when client close definitely rejects', async () => {
   const service = new MongoEventStoreService();
+
   jest
     .spyOn(service['infrastructure'], 'close')
     .mockRejectedValue(new Error('close failed'));
@@ -54,6 +59,7 @@ test('late client close rejection marks shutdown failure after bounded timeout',
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
   const service = new MongoEventStoreService();
   let rejectClose!: (error: Error) => void;
+
   jest.spyOn(service['infrastructure'], 'close').mockReturnValue(
     new Promise<void>((_, reject) => {
       rejectClose = reject;
@@ -61,6 +67,7 @@ test('late client close rejection marks shutdown failure after bounded timeout',
   );
   try {
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1001);
     await shutdown;
     expect(process.exitCode).toBe(1);
@@ -89,10 +96,12 @@ test('shutdown waits for a live read session to finish cleanup before closing', 
     withTransaction: async () => {
       entered();
       await gate;
+
       return [];
     },
     endSession: async () => {},
   };
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => session,
@@ -101,14 +110,17 @@ test('shutdown waits for a live read session to finish cleanup before closing', 
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     const read = service.read({
       options: {
         stream: { streamIdentifier: { streamName: Buffer.from('s') } },
       },
     } as unknown as ReadReq);
+
     await started;
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -134,6 +146,7 @@ test('hung session cleanup defers close until cleanup finishes', async () => {
   const gate = new Promise<void>((resolve) => {
     finish = resolve;
   });
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -148,14 +161,17 @@ test('hung session cleanup defers close until cleanup finishes', async () => {
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     const read = service.read({
       options: {
         stream: { streamIdentifier: { streamName: Buffer.from('s') } },
       },
     } as unknown as ReadReq);
+
     await started;
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -173,6 +189,7 @@ test('hung session cleanup defers close until cleanup finishes', async () => {
 test('failed session cleanup keeps the client open after bounded shutdown', async () => {
   jest.useFakeTimers();
   const service = new MongoEventStoreService();
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -184,6 +201,7 @@ test('failed session cleanup keeps the client open after bounded shutdown', asyn
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     await expect(
       service.read({
@@ -193,6 +211,7 @@ test('failed session cleanup keeps the client open after bounded shutdown', asyn
       } as unknown as ReadReq),
     ).rejects.toThrow('cleanup failed');
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await shutdown;
     expect(close).not.toHaveBeenCalled();

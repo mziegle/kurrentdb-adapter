@@ -15,6 +15,7 @@ function shouldUsePrettyTransport(): boolean {
 
   try {
     require.resolve('pino-pretty');
+
     return true;
   } catch {
     return false;

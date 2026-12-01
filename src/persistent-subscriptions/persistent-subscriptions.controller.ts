@@ -50,6 +50,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -68,6 +69,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -86,6 +88,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -101,6 +104,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request: 'observable-stream',
       },
     });
+
     return createPersistentReadStream();
   }
 
@@ -118,6 +122,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return createPersistentGetInfoResponse(request);
   }
 
@@ -133,6 +138,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -148,6 +154,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return createPersistentListResponse();
   }
 
@@ -160,6 +167,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
         request,
       },
     });
+
     return {};
   }
 
@@ -189,6 +197,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
           'utf8',
         )
       : '$all';
+
     return [groupName, `stream=${streamName}`].filter(Boolean).join(' ');
   }
 
@@ -198,6 +207,7 @@ export class PersistentSubscriptionsController implements PersistentSubscription
     }
 
     const streamName = request.options?.listForStream?.stream?.streamName;
+
     if (streamName) {
       return `stream=${Buffer.from(streamName).toString('utf8')}`;
     }

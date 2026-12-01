@@ -186,6 +186,7 @@ function percentile(sortedValues: number[], value: number): number {
   }
 
   const index = Math.floor((sortedValues.length - 1) * value);
+
   return sortedValues[index];
 }
 
@@ -243,6 +244,7 @@ async function readOne(
   });
 
   let eventsRead = 0;
+
   for await (const resolved of events) {
     if (!resolved.event) {
       continue;
@@ -413,6 +415,7 @@ async function runMixedScenario(
 
           if ((step + 1) % readEvery === 0) {
             const readResult = await readOne(client, streamName, readMaxCount);
+
             latenciesMs.push(readResult.latencyMs);
             eventCount += readResult.eventsRead;
           }
@@ -466,6 +469,7 @@ async function runScenario(
       `${scenario.id}-warmup`,
       0,
     );
+
     await warmup(client, scenario, [warmupStream], payload);
 
     const rawResult =
@@ -582,9 +586,11 @@ export async function runBenchmarkReport(
 ): Promise<void> {
   const outputDir = resolve(process.cwd(), outputPath);
   const scenarios = createScenarios(mode);
+
   await mkdir(outputDir, { recursive: true });
 
   const results: ScenarioResult[] = [];
+
   console.log(`Starting benchmark suite (${mode} mode)...`);
 
   for (const scenario of scenarios) {
@@ -594,6 +600,7 @@ export async function runBenchmarkReport(
     for (const target of DEFAULT_TARGETS) {
       console.log(`Running target: ${target.name}`);
       const result = await runScenario(target, scenario);
+
       results.push(result);
 
       console.log(

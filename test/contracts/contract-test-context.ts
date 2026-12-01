@@ -88,6 +88,7 @@ export function createStreamsContractContext(
         data: unknown;
         position?: ReadAllPosition;
       }> = [];
+
       for await (const { event: readEvent } of readEvents) {
         if (!readEvent) {
           continue;
@@ -116,6 +117,7 @@ export function createStreamsContractContext(
       });
 
       const received: Array<{ type: string; data: unknown }> = [];
+
       for await (const { event: readEvent } of readEvents) {
         if (!readEvent) {
           continue;

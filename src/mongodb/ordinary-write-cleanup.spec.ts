@@ -2,6 +2,7 @@ import { MongoEventStoreService } from './mongodb-event-store.service';
 import { DeleteReq } from '../interfaces/streams';
 
 let savedExitCode: typeof process.exitCode;
+
 beforeEach(() => {
   savedExitCode = process.exitCode;
 });
@@ -14,6 +15,7 @@ test('diagnostic failure cannot change an unconfirmed write outcome', async () =
   const diagnostic = jest.spyOn(console, 'error').mockImplementation(() => {
     throw new Error('logger');
   });
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -40,6 +42,7 @@ test('failed cleanup after a completed transaction reports unknown and retains o
   const error = new Error('cleanup failed');
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
   const transaction = jest.fn().mockResolvedValue({ noPosition: {} });
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -51,6 +54,7 @@ test('failed cleanup after a completed transaction reports unknown and retains o
   const request = {
     options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
   } as DeleteReq;
+
   await expect(
     service.delete(request, undefined, outcome),
   ).rejects.toMatchObject({
@@ -80,13 +84,16 @@ test('shutdown bounds a hung client close and retains the pending close', async 
         }),
     );
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await expect(shutdown).resolves.toBeUndefined();
     expect(close).toHaveBeenCalledTimes(1);
     expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining('close'));
     const pendingClose: unknown = Reflect.get(service, 'closingClient');
+
     expect(pendingClose).toBeInstanceOf(Promise);
     finish();
     await pendingClose;
@@ -100,6 +107,7 @@ test('shutdown bounds a hung client close and retains the pending close', async 
 test('failed session creation releases admission for the next delete', async () => {
   const service = new MongoEventStoreService();
   const { TransactionAdmission } = await import('./transaction-admission');
+
   Object.defineProperty(service, 'admission', {
     value: new TransactionAdmission(1, 1024 * 1024),
   });
@@ -112,12 +120,14 @@ test('failed session creation releases admission for the next delete', async () 
       withTransaction: () => Promise.resolve({ noPosition: {} }),
       endSession: () => Promise.resolve(),
     });
+
   jest
     .spyOn(service['infrastructure'], 'getClient')
     .mockReturnValue({ db: () => ({}), startSession } as never);
   const request = {
     options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
   } as DeleteReq;
+
   await expect(service.delete(request)).rejects.toThrow('session failed');
   await expect(service.delete(request)).resolves.toEqual({ noPosition: {} });
 });
@@ -128,6 +138,7 @@ test('disabled admission does not serialize write requests', async () => {
     withTransaction: () => Promise.resolve({ noPosition: {} }),
     endSession: () => Promise.resolve(),
   };
+
   jest
     .spyOn(service['infrastructure'], 'getClient')
     .mockReturnValue({ db: () => ({}), startSession: () => session } as never);
@@ -137,12 +148,14 @@ test('disabled admission does not serialize write requests', async () => {
       throw new Error('serialized');
     },
   } as unknown as DeleteReq;
+
   await expect(service.delete(request)).resolves.toEqual({ noPosition: {} });
 });
 
 test('oversized admitted write fails before serializing payload', async () => {
   const service = new MongoEventStoreService();
   const { TransactionAdmission } = await import('./transaction-admission');
+
   Object.defineProperty(service, 'admission', {
     value: new TransactionAdmission(1, 16 * 1024 * 1024),
   });
@@ -150,10 +163,12 @@ test('oversized admitted write fails before serializing payload', async () => {
     throw new Error('serialized');
   });
   const payload = Buffer.alloc(17 * 1024 * 1024);
+
   payload.toJSON = serialize;
   const request = {
     options: { streamIdentifier: { streamName: payload }, any: {} },
   } as DeleteReq;
+
   await expect(service.delete(request)).rejects.toMatchObject({
     code: 'capacity',
   });
@@ -163,6 +178,7 @@ test('oversized admitted write fails before serializing payload', async () => {
 test('ordinary queued writes charge distinct full backing allocations', async () => {
   const service = new MongoEventStoreService();
   const { TransactionAdmission } = await import('./transaction-admission');
+
   Object.defineProperty(service, 'admission', {
     value: new TransactionAdmission(4, 12 * 1024 * 1024),
   });
@@ -170,11 +186,13 @@ test('ordinary queued writes charge distinct full backing allocations', async ()
   const gate = new Promise<void>((resolve) => {
     finish = resolve;
   });
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
       withTransaction: async () => {
         await gate;
+
         return { noPosition: {} };
       },
       endSession: async () => {},
@@ -190,6 +208,7 @@ test('ordinary queued writes charge distinct full backing allocations', async ()
       },
     }) as DeleteReq;
   const first = service.delete(request());
+
   await expect(service.delete(request())).rejects.toMatchObject({
     code: 'capacity',
   });
@@ -201,12 +220,15 @@ test.each([false, true])(
   'shutdown leaves client open for cancelled live ordinary write (admission=%s)',
   async (enabled) => {
     const service = new MongoEventStoreService();
+
     if (enabled) {
       const { TransactionAdmission } = await import('./transaction-admission');
+
       Object.defineProperty(service, 'admission', {
         value: new TransactionAdmission(4, 100000),
       });
     }
+
     let finish!: () => void;
     let started!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -215,12 +237,14 @@ test.each([false, true])(
     const running = new Promise<void>((resolve) => {
       started = resolve;
     });
+
     jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
       db: () => ({}),
       startSession: () => ({
         withTransaction: async () => {
           started();
           await gate;
+
           return { noPosition: {} };
         },
         endSession: async () => {},
@@ -234,6 +258,7 @@ test.each([false, true])(
       options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
     } as DeleteReq;
     const write = service.delete(request, { signal: controller.signal });
+
     await running;
     controller.abort();
     await expect(write).rejects.toMatchObject({ code: 'unknown' });
@@ -250,12 +275,15 @@ test.each([false, true])(
   'shutdown leaves client open while ordinary session cleanup is gated (admission=%s)',
   async (enabled) => {
     const service = new MongoEventStoreService();
+
     if (enabled) {
       const { TransactionAdmission } = await import('./transaction-admission');
+
       Object.defineProperty(service, 'admission', {
         value: new TransactionAdmission(4, 1024 * 1024),
       });
     }
+
     let finish!: () => void;
     let started!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -264,6 +292,7 @@ test.each([false, true])(
     const cleaning = new Promise<void>((resolve) => {
       started = resolve;
     });
+
     jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
       db: () => ({}),
       startSession: () => ({
@@ -282,6 +311,7 @@ test.each([false, true])(
       options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
     } as DeleteReq;
     const write = service.delete(request, { signal: controller.signal });
+
     await cleaning;
     controller.abort();
     await expect(write).rejects.toMatchObject({ code: 'unknown' });
@@ -294,6 +324,7 @@ test.each([false, true])(
 test('unconfirmed cleanup never permits a late client close', async () => {
   jest.useFakeTimers();
   const service = new MongoEventStoreService();
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -305,6 +336,7 @@ test('unconfirmed cleanup never permits a late client close', async () => {
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     await expect(
       service.delete({
@@ -315,6 +347,7 @@ test('unconfirmed cleanup never permits a late client close', async () => {
       } as DeleteReq),
     ).rejects.toMatchObject({ code: 'unknown' });
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(5000);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -335,6 +368,7 @@ test('late confirmed cleanup closes the Mongo client exactly once', async () => 
   const cleaning = new Promise<void>((resolve) => {
     started = resolve;
   });
+
   jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
     db: () => ({}),
     startSession: () => ({
@@ -349,12 +383,15 @@ test('late confirmed cleanup closes the Mongo client exactly once', async () => 
     .spyOn(service['infrastructure'], 'close')
     .mockResolvedValue();
   const diagnostic = jest.spyOn(console, 'error').mockImplementation();
+
   try {
     const write = service.delete({
       options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
     } as DeleteReq);
+
     await cleaning;
     const shutdown = service.onModuleDestroy();
+
     await jest.advanceTimersByTimeAsync(1100);
     await shutdown;
     expect(close).not.toHaveBeenCalled();
@@ -374,6 +411,7 @@ test('ordinary delete exposes successful session cleanup', async () => {
     withTransaction: () => Promise.resolve({ noPosition: {} }),
     endSession: () => Promise.resolve(),
   };
+
   jest
     .spyOn(service['infrastructure'], 'getClient')
     .mockReturnValue({ db: () => ({}), startSession: () => session } as never);
@@ -381,6 +419,7 @@ test('ordinary delete exposes successful session cleanup', async () => {
   const request = {
     options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
   } as DeleteReq;
+
   await service.delete(request, undefined, outcome);
   expect(outcome.cleanup).toBe('complete');
 });

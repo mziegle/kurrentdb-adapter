@@ -37,6 +37,7 @@ function harness(
   applyHook?: (value: Request, session: ClientSession) => Promise<void>,
 ): GroupDispatcher<Request, Result> {
   const adapter = new MongoEventStoreService();
+
   return new GroupDispatcher(
     { maxRequests: 2, maxEvents: 10, maxBytes: 1000 },
     100,
@@ -47,6 +48,7 @@ function harness(
         batch,
         async (value, session) => {
           await applyHook?.(value, session);
+
           return adapter['appendGroupMember'](
             session,
             db,
@@ -66,6 +68,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
   let infrastructure: MongoInfrastructureService;
   let client: MongoClient;
   let db: Db;
+
   beforeAll(async () => {
     container = await new GenericContainer('mongo:7')
       .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
@@ -78,8 +81,13 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     const uri = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
+
     infrastructure = new MongoInfrastructureService(uri, 'group_dispatcher');
     await infrastructure.connect();
     client = new MongoClient(uri, { monitorCommands: true });
@@ -92,8 +100,9 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
     await container?.stop();
   });
   beforeEach(async () => {
-    for (const name of ['stream_events', 'streams', 'counters'])
+    for (const name of ['stream_events', 'streams', 'counters']) {
       await db.collection(name).deleteMany({});
+    }
   });
 
   it('coalesces concurrent appends in one ordered majority journal transaction', async () => {
@@ -103,18 +112,22 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       commandName: string;
       command: Record<string, unknown>;
     }) => {
-      if (event.commandName === 'commitTransaction')
+      if (event.commandName === 'commitTransaction') {
         commits.push(event.command);
+      }
     };
+
     client.on('commandStarted', listener);
     const dispatcher = harness(client, db, (_value, session) => {
       sessions.push(session);
+
       return Promise.resolve();
     });
     const [a, b] = await Promise.all([
       dispatcher.enqueue(request('a', 'a'), 1, 1),
       dispatcher.enqueue(request('b', 'b'), 1, 1),
     ]);
+
     expect(a).toMatchObject({
       kind: 'result',
       value: {
@@ -137,6 +150,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       .find()
       .sort({ position: 1 })
       .toArray();
+
     expect(rows.map((r) => [r.streamName, r.position])).toEqual([
       ['a', 1],
       ['b', 2],
@@ -146,6 +160,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
 
   it('returns wrong expected version independently of a healthy member', async () => {
     const seed = harness(client, db);
+
     await seed.enqueue(request('existing', 'seed'), 1, 1);
     await seed.shutdown(1000);
     const dispatcher = harness(client, db);
@@ -153,6 +168,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       dispatcher.enqueue(request('existing', 'stale'), 1, 1),
       dispatcher.enqueue(request('fresh', 'fresh'), 1, 1),
     ]);
+
     expect(stale).toMatchObject({
       kind: 'result',
       value: { wrongExpectedVersion: { currentRevision: '0' } },
@@ -178,6 +194,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       dispatcher.enqueue(request('deleted', 'd'), 1, 1),
       dispatcher.enqueue(request('healthy', 'h'), 1, 1),
     ]);
+
     expect(deleted).toMatchObject({
       kind: 'error',
       error: expect.any(StreamDeletedServiceError) as StreamDeletedServiceError,
@@ -205,11 +222,13 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
     const cancelled = dispatcher.enqueue(request('cancelled', 'c'), 1, 1, {
       signal: controller.signal,
     });
+
     controller.abort();
     await expect(cancelled).rejects.toMatchObject({ code: 'cancelled' });
     const expired = dispatcher.enqueue(request('expired', 'e'), 1, 1, {
       signal: AbortSignal.timeout(5),
     });
+
     await expect(expired).rejects.toMatchObject({ code: 'cancelled' });
     await dispatcher.shutdown(1000);
     await expect(
@@ -236,15 +255,19 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
       signal: controller.signal,
     });
     const second = dispatcher.enqueue(request('second', 'b'), 1, 1);
+
     await entered;
     const firstRejected = expect(first).rejects.toMatchObject({
       code: 'unknown',
     });
+
     controller.abort();
     await firstRejected;
     const closing = dispatcher.shutdown(5000);
+
     release();
     const b = await second;
+
     await closing;
     expect(b).toMatchObject({
       kind: 'result',

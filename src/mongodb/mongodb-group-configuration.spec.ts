@@ -6,6 +6,7 @@ import { MongoEventStoreService } from './mongodb-event-store.service';
 
 describe('experimental group configuration', () => {
   const previous = { ...process.env };
+
   afterEach(() => {
     process.env = { ...previous };
   });
@@ -15,11 +16,14 @@ describe('experimental group configuration', () => {
     (acknowledgement) => {
       process.env.EVENT_STORE_BACKEND = 'mongodb';
       process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT = 'true';
-      if (acknowledgement === undefined)
+
+      if (acknowledgement === undefined) {
         delete process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER;
-      else
+      } else {
         process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER =
           acknowledgement;
+      }
+
       expect(() => new MongoEventStoreService()).toThrow(
         'MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER=true',
       );
@@ -39,6 +43,7 @@ describe('experimental group configuration', () => {
     delete process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT;
     process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER = 'true';
     const service = new MongoEventStoreService();
+
     try {
       expect(Reflect.get(service, 'groupDispatcher')).toBeUndefined();
     } finally {
@@ -50,8 +55,10 @@ describe('experimental group configuration', () => {
     process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT = 'true';
     process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER = 'true';
     const service = new MongoEventStoreService();
+
     try {
       const dispatcher = Reflect.get(service, 'groupDispatcher') as object;
+
       expect(Reflect.get(dispatcher, 'waitMs')).toBe(1);
     } finally {
       await service.onModuleDestroy();
@@ -65,6 +72,7 @@ describe('experimental group configuration', () => {
     const module = await Test.createTestingModule({
       imports: [PostgresModule],
     }).compile();
+
     try {
       expect(module.get(EVENT_STORE_BACKEND)).toBeInstanceOf(
         PostgresEventStoreService,

@@ -18,12 +18,18 @@ test('a cancelled member is removed while the runner awaits admission', async ()
       entered();
       await gate;
       const batch = finalize();
-      if (!batch) return;
+
+      if (!batch) {
+        return;
+      }
+
       const attempt = batch.beginAttempt();
+
       for (const member of batch.members) {
         seen.push(member.value);
         batch.stage(attempt, member, member.value);
       }
+
       batch.commit(attempt);
     },
   );
@@ -31,6 +37,7 @@ test('a cancelled member is removed while the runner awaits admission', async ()
   const a = dispatcher.enqueue('a', 1, 1, { signal: controller.signal });
   const rejected = expect(a).rejects.toMatchObject({ code: 'cancelled' });
   const b = dispatcher.enqueue('b', 1, 1);
+
   await ready;
   controller.abort();
   await rejected;
@@ -60,14 +67,18 @@ test('finalize removes deadlines elapsed while timer delivery is delayed', async
         await gate;
         const batch = finalize()!;
         const attempt = batch.beginAttempt();
-        for (const member of batch.members)
+
+        for (const member of batch.members) {
           batch.stage(attempt, member, member.value);
+        }
+
         batch.commit(attempt);
       },
     );
     const a = dispatcher.enqueue('a', 1, 1, { deadline: Date.now() + 50 });
     const rejected = expect(a).rejects.toMatchObject({ code: 'cancelled' });
     const b = dispatcher.enqueue('b', 1, 1);
+
     await entered;
     jest.setSystemTime(Date.now() + 51);
     resume();
@@ -101,6 +112,7 @@ test('shutdown before finalize prevents session work', async () => {
   );
   const request = dispatcher.enqueue('a', 1, 1);
   const rejected = expect(request).rejects.toMatchObject({ code: 'closed' });
+
   await entered;
   await dispatcher.shutdown(0);
   await rejected;
@@ -124,17 +136,22 @@ test('cancellation after finalize is unknown and retains capacity until cleanup'
     (v) => v,
     async (finalize) => {
       const batch = finalize()!;
+
       ready();
       await gate;
       const attempt = batch.beginAttempt();
-      for (const member of batch.members)
+
+      for (const member of batch.members) {
         batch.stage(attempt, member, member.value);
+      }
+
       batch.commit(attempt);
     },
   );
   const controller = new AbortController();
   const request = dispatcher.enqueue('a', 1, 1, { signal: controller.signal });
   const rejected = expect(request).rejects.toMatchObject({ code: 'unknown' });
+
   await entered;
   controller.abort();
   await rejected;
@@ -165,6 +182,7 @@ test('shutdown times out a finalized runner without releasing its ownership', as
       (v) => v,
       async (finalize) => {
         const batch = finalize()!;
+
         ready();
         await gate;
         batchWasSettled = batch.settled;
@@ -172,8 +190,10 @@ test('shutdown times out a finalized runner without releasing its ownership', as
     );
     const request = dispatcher.enqueue('a', 1, 1);
     const rejected = expect(request).rejects.toMatchObject({ code: 'unknown' });
+
     await entered;
     const shutdown = dispatcher.shutdown(5);
+
     jest.advanceTimersByTime(5);
     await shutdown;
     await rejected;
@@ -193,6 +213,7 @@ test('a runner that fails before finalize does not spin or strand callers', asyn
     (v) => v,
     runner,
   );
+
   await expect(dispatcher.enqueue('a', 1, 1)).rejects.toMatchObject({
     code: 'aborted',
   });

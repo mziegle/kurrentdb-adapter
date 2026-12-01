@@ -29,6 +29,7 @@ const deferred = () => {
   const promise = new Promise<never>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 };
 const stats = { startOperation: () => ({ succeeded() {}, failed() {} }) };
@@ -49,6 +50,7 @@ describe('write context from gRPC streams', () => {
         await gate;
       },
     );
+
     Object.defineProperty(service, 'groupDispatcher', { value: dispatcher });
     let observed!: BatchAppendSession;
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -60,8 +62,10 @@ describe('write context from gRPC streams', () => {
         observed = this;
         original.call(this, message);
       });
+
     try {
       const call = new Call();
+
       new StreamsController(service, stats as never).batchAppend(call as never);
       call.emit('data', {
         correlationId: { string: '00000000-0000-0000-0000-000000000001' },
@@ -94,6 +98,7 @@ describe('write context from gRPC streams', () => {
   });
   it('retains session capacity after deadline until gated transaction and cleanup settle', async () => {
     const service = new MongoEventStoreService();
+
     Object.defineProperty(service, 'admission', {
       value: new TransactionAdmission(1, 16 * 1024 * 1024),
     });
@@ -106,6 +111,7 @@ describe('write context from gRPC streams', () => {
       finishCleanup = resolve;
     });
     let live = false;
+
     jest.spyOn(service['infrastructure'], 'getClient').mockReturnValue({
       db: () => ({}),
       startSession: () => ({
@@ -113,6 +119,7 @@ describe('write context from gRPC streams', () => {
           live = true;
           await transaction;
           live = false;
+
           return { success: { noStream: {} } };
         },
         endSession: () => cleanup,
@@ -128,9 +135,11 @@ describe('write context from gRPC streams', () => {
         observed = this;
         original.call(this, message);
       });
+
     try {
       const controller = new StreamsController(service, stats as never);
       const call = new Call();
+
       controller.batchAppend(call as never);
       call.emit('data', {
         correlationId: { string: '00000000-0000-0000-0000-000000000001' },
@@ -173,6 +182,7 @@ describe('write context from gRPC streams', () => {
       stats as never,
     );
     const call = new Call();
+
     controller.batchAppend(call as never);
     call.emit('data', {
       correlationId: { string: '00000000-0000-0000-0000-000000000001' },
@@ -194,6 +204,7 @@ describe('write context from gRPC streams', () => {
         stats as never,
       );
       const call = new Call();
+
       call.deadline = Date.now() + 30000;
       const invoke = controller[method] as unknown as (
         request: unknown,
@@ -205,6 +216,7 @@ describe('write context from gRPC streams', () => {
         call.metadata,
         call,
       ]);
+
       await expect(result).rejects.toThrow();
       expect(call.listenerCount('cancelled')).toBe(0);
       expect(call.listenerCount('close')).toBe(0);
@@ -223,6 +235,7 @@ describe('write context from gRPC streams', () => {
         stats as never,
       );
       const call = new Call();
+
       call.deadline = Date.now() + 30000;
       const invoke = controller[method] as unknown as (
         request: unknown,
@@ -238,6 +251,7 @@ describe('write context from gRPC streams', () => {
         signal: AbortSignal;
         deadline: number;
       };
+
       expect(context.deadline).toBe(call.deadline);
       expect(context.signal.aborted).toBe(false);
       call.emit('cancelled');
@@ -258,6 +272,7 @@ describe('write context from gRPC streams', () => {
       stats as never,
     );
     const call = new Call();
+
     controller.batchAppend(call as never);
     call.emit('data', {
       correlationId: { string: '00000000-0000-0000-0000-000000000001' },
@@ -268,6 +283,7 @@ describe('write context from gRPC streams', () => {
       signal: AbortSignal;
       deadline?: number;
     };
+
     expect(context.deadline).toBeUndefined();
     expect(context.signal.aborted).toBe(false);
     call.emit('cancelled');
@@ -285,10 +301,12 @@ describe('write context from gRPC streams', () => {
         stats as never,
       );
       const call = new Call();
+
       call.deadline = Date.now() + 1000;
       controller.append(call as never, jest.fn());
       call.emit('end');
       const context = append.mock.calls[0][1] as { signal: AbortSignal };
+
       jest.advanceTimersByTime(1000);
       expect(context.signal.aborted).toBe(true);
       expect(call.listenerCount('cancelled')).toBe(0);
@@ -307,8 +325,10 @@ describe('write context from gRPC streams', () => {
       stats as never,
     );
     const call = new Call();
+
     controller.batchAppend(call as never);
     const deadline = Date.now() + 30000;
+
     call.emit('data', {
       correlationId: { string: '00000000-0000-0000-0000-000000000001' },
       options: {
@@ -323,6 +343,7 @@ describe('write context from gRPC streams', () => {
       signal: AbortSignal;
       deadline: number;
     };
+
     expect(context.deadline).toBe(deadline);
     expect(context.signal.aborted).toBe(false);
     call.emit('close');
@@ -342,6 +363,7 @@ describe('write context from gRPC streams', () => {
           stats as never,
         );
         const call = new Call();
+
         controller.batchAppend(call as never);
         call.emit('data', {
           correlationId: { string: '00000000-0000-0000-0000-000000000001' },
@@ -366,6 +388,7 @@ describe('write context from gRPC streams', () => {
           deadline: number;
           signal: AbortSignal;
         };
+
         expect(a.deadline).toBe(1700000001000);
         expect(b.deadline).toBe(1700000002001);
         jest.advanceTimersByTime(1000);
@@ -390,6 +413,7 @@ describe('write context from gRPC streams', () => {
         stats as never,
       );
       const call = new Call();
+
       call.deadline = Date.now() + 10000;
       controller.batchAppend(call as never);
       call.emit('data', {
@@ -406,6 +430,7 @@ describe('write context from gRPC streams', () => {
         signal: AbortSignal;
         deadline: number;
       };
+
       expect(context.deadline).toBe(1700000002000);
       expect(context.signal.aborted).toBe(true);
       call.emit('close');
@@ -430,6 +455,7 @@ describe('write context from gRPC streams', () => {
       stats as never,
     );
     const call = new Call();
+
     controller.batchAppend(call as never);
     call.emit('data', {
       correlationId: { string: '00000000-0000-0000-0000-000000000003' },
@@ -442,6 +468,7 @@ describe('write context from gRPC streams', () => {
     call.emit('end');
     const a = batchAppend.mock.calls[0][1] as { signal: AbortSignal };
     const b = batchAppend.mock.calls[1][1] as { signal: AbortSignal };
+
     expect(a.signal).not.toBe(b.signal);
     expect(a.signal.aborted).toBe(false);
     alpha.resolve({} as never);
@@ -462,6 +489,7 @@ describe('write context from gRPC streams', () => {
       stats as never,
     );
     const call = new Call();
+
     call.deadline = Date.now() + 30000;
     controller.append(call as never, jest.fn());
     call.emit('end');
@@ -469,6 +497,7 @@ describe('write context from gRPC streams', () => {
       signal: AbortSignal;
       deadline: number;
     };
+
     expect(context.deadline).toBe(call.deadline);
     expect(context.signal.aborted).toBe(false);
     call.emit('close'); // A readable stream may auto-close after normal EOF.

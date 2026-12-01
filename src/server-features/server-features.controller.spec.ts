@@ -3,17 +3,25 @@ import { ServerFeaturesController } from './server-features.controller';
 describe('server feature advertisement', () => {
   const originalBackend = process.env.EVENT_STORE_BACKEND;
   const originalScavenge = process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
+
   afterEach(() => {
-    if (originalBackend === undefined) delete process.env.EVENT_STORE_BACKEND;
-    else process.env.EVENT_STORE_BACKEND = originalBackend;
-    if (originalScavenge === undefined)
+    if (originalBackend === undefined) {
+      delete process.env.EVENT_STORE_BACKEND;
+    } else {
+      process.env.EVENT_STORE_BACKEND = originalBackend;
+    }
+
+    if (originalScavenge === undefined) {
       delete process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
-    else process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = originalScavenge;
+    } else {
+      process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = originalScavenge;
+    }
   });
 
   it('does not advertise MongoDB statistics or stub persistent subscriptions', () => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     const response = new ServerFeaturesController().getSupportedMethods({});
+
     expect(
       response.methods.filter(
         (method) =>
@@ -33,6 +41,7 @@ describe('server feature advertisement', () => {
   it('does not advertise MongoDB user and no-op administration methods', () => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     const response = new ServerFeaturesController().getSupportedMethods({});
+
     expect(
       response.methods.filter(
         (method) =>
@@ -59,6 +68,7 @@ describe('server feature advertisement', () => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = 'true';
     const response = new ServerFeaturesController().getSupportedMethods({});
+
     expect(response.methods).toContainEqual({
       serviceName: 'event_store.client.operations.operations',
       methodName: 'startscavenge',
@@ -69,6 +79,7 @@ describe('server feature advertisement', () => {
   it('preserves PostgreSQL advertisements', () => {
     process.env.EVENT_STORE_BACKEND = 'postgres';
     const response = new ServerFeaturesController().getSupportedMethods({});
+
     expect(response.methods).toContainEqual({
       serviceName: 'event_store.client.monitoring.monitoring',
       methodName: 'stats',

@@ -9,6 +9,7 @@ function setup() {
   });
   const a = queue.enqueue('a', 1, 1)!;
   const b = queue.enqueue('b', 1, 1)!;
+
   return { queue, a, b, batch: queue.seal(2) };
 }
 
@@ -26,6 +27,7 @@ test('publishes staged results only after the transaction acknowledges commit', 
     },
     (value) => Promise.resolve(value.toUpperCase()),
   );
+
   await new Promise((resolve) => setImmediate(resolve));
   expect(a.outcome).toBeUndefined();
   expect(b.outcome).toBeUndefined();
@@ -38,6 +40,7 @@ test('publishes staged results only after the transaction acknowledges commit', 
 test('rebuilds results on a transaction callback retry', async () => {
   const { a, b, batch } = setup();
   let generation = 0;
+
   await executeGroup(
     batch,
     async (work) => {
@@ -55,6 +58,7 @@ test('rebuilds results on a transaction callback retry', async () => {
 test('settles every member unknown when transaction outcome is uncertain', async () => {
   const { a, b, batch } = setup();
   const failure = new Error('lost commit reply');
+
   await expect(
     executeGroup(
       batch,
@@ -72,6 +76,7 @@ test('settles every member unknown when transaction outcome is uncertain', async
 test('settles all members aborted only when the runner proves abort', async () => {
   const { a, b, batch } = setup();
   const failure = new Error('write failed, transaction aborted');
+
   await expect(
     executeGroup(
       batch,
@@ -101,6 +106,7 @@ test('does not overwrite shutdown uncertainty when a late commit resolves', asyn
     },
     (value) => Promise.resolve(value),
   );
+
   await new Promise((resolve) => setImmediate(resolve));
   await queue.shutdown(0);
   release();

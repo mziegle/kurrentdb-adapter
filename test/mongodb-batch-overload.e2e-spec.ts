@@ -38,13 +38,18 @@ describe('Mongo AppModule BatchAppend overload', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_URI = `mongodb://${container.getHost()}:${container.getMappedPort(27017)}/?directConnection=true`;
     process.env.MONGODB_DATABASE = 'batch_overload';
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
+
     backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
     port = await getFreePort();
     app = fixture.createNestMicroservice({
@@ -92,9 +97,11 @@ describe('Mongo AppModule BatchAppend overload', () => {
       .spyOn(backend, 'append')
       .mockImplementation(async (...args) => {
         const result = await original(...args);
+
         entered++;
         notify?.();
         await gate;
+
         return result;
       });
     const sizes = jest.spyOn(requestSizing, 'requestSize');
@@ -102,9 +109,11 @@ describe('Mongo AppModule BatchAppend overload', () => {
     const payload = 'x'.repeat(3 * 1024 * 1024);
     let rejected = false;
     let rejection: unknown;
+
     try {
       for (let i = 0; i < 21; i++) {
         const session = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+
         clients.push(session);
         const event = jsonEvent({ type: 'retained', data: { payload, i } });
         const stream = `process-budget-${i}`;
@@ -121,9 +130,11 @@ describe('Mongo AppModule BatchAppend overload', () => {
               result.success ? ('success' as const) : ('error' as const),
             (error: unknown) => {
               rejection = error;
+
               return 'error' as const;
             },
           );
+
         pending.push(outcome);
         const state = await Promise.race([
           reached,
@@ -132,15 +143,19 @@ describe('Mongo AppModule BatchAppend overload', () => {
             setTimeout(() => resolve('timeout'), 10000).unref(),
           ),
         ]);
+
         if (state === 'error') {
           rejected = true;
           break;
         }
+
         expect(state).toBe('committed');
         committed.push({ stream, id: event.id });
       }
+
       expect(committed).toHaveLength(21);
       const overloaded = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+
       clients.push(overloaded);
       const fragmentStart = onData.mock.calls.length;
       const sizingStart = sizes.mock.calls.length;
@@ -161,9 +176,11 @@ describe('Mongo AppModule BatchAppend overload', () => {
           () => 'success' as const,
           (error: unknown) => {
             rejection = error;
+
             return 'error' as const;
           },
         );
+
       pending.push(target);
       const targetResult = await Promise.race([
         target,
@@ -171,10 +188,12 @@ describe('Mongo AppModule BatchAppend overload', () => {
           setTimeout(() => resolve('timeout'), 10000).unref(),
         ),
       ]);
+
       rejected = targetResult === 'error';
       const fragments = onData.mock.calls
         .slice(fragmentStart)
         .map(([message]) => message);
+
       expect(fragments).toHaveLength(3);
       expect(fragments.map((part) => Boolean(part.isFinal))).toEqual([
         false,
@@ -190,6 +209,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
       expect(fragments[0].correlationId).toEqual(fragments[2].correlationId);
       const targetSizes = sizes.mock.calls.slice(sizingStart);
       const targetResults = sizes.mock.results.slice(sizingStart);
+
       expect(targetSizes.slice(0, 4).map((call) => call[0])).toEqual([
         fragments[0],
         fragments[0],
@@ -214,6 +234,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
       const processBudgets = sizes.mock.calls
         .filter((_, index) => index % 2 === 1)
         .map((call) => call[1]);
+
       expect(processBudgets[0]).toBe(64 * 1024 * 1024);
       expect(processBudgets[processBudgets.length - 1]).toBeLessThan(
         3 * 1024 * 1024,
@@ -221,6 +242,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
       // Rejection does not release committed work still held by the backend.
       // A fresh session must also be rejected.
       const retry = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+
       clients.push(retry);
       const stillFull = await Promise.race([
         retry
@@ -237,6 +259,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
           setTimeout(() => resolve('timeout'), 10000).unref(),
         ),
       ]);
+
       expect(stillFull).toBe('error');
       expect(entered).toBe(committed.length);
     } finally {
@@ -245,10 +268,12 @@ describe('Mongo AppModule BatchAppend overload', () => {
       sizes.mockRestore();
       onData.mockRestore();
       const settled = await Promise.all(pending);
+
       await Promise.all(clients.map((session) => session.dispose()));
       expect(settled).toEqual([...committed.map(() => 'success'), 'error']);
     }
     const later = jsonEvent({ type: 'recovered', data: { payload } });
+
     expect(
       (
         await peer.appendToStream('process-recovered', later, {
@@ -257,15 +282,27 @@ describe('Mongo AppModule BatchAppend overload', () => {
         })
       ).success,
     ).toBe(true);
+
     for (const { stream, id } of committed) {
       const ids: string[] = [];
-      for await (const { event } of peer.readStream(stream))
-        if (event) ids.push(event.id);
+
+      for await (const { event } of peer.readStream(stream)) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
       expect(ids).toEqual([id]);
     }
+
     const ids: string[] = [];
-    for await (const { event } of peer.readStream('process-recovered'))
-      if (event) ids.push(event.id);
+
+    for await (const { event } of peer.readStream('process-recovered')) {
+      if (event) {
+        ids.push(event.id);
+      }
+    }
+
     expect(ids).toEqual([later.id]);
   });
 
@@ -278,6 +315,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
     const events = clients.map((_, i) =>
       jsonEvent({ type: 'normal', data: { i } }),
     );
+
     try {
       const results = await Promise.all(
         clients.map((session, i) =>
@@ -287,11 +325,18 @@ describe('Mongo AppModule BatchAppend overload', () => {
           }),
         ),
       );
+
       expect(results.every((result) => result.success)).toBe(true);
+
       for (let i = 0; i < clients.length; i++) {
         const ids: string[] = [];
-        for await (const { event } of peer.readStream(`normal-load-${i}`))
-          if (event) ids.push(event.id);
+
+        for await (const { event } of peer.readStream(`normal-load-${i}`)) {
+          if (event) {
+            ids.push(event.id);
+          }
+        }
+
         expect(ids).toEqual([events[i].id]);
       }
     } finally {
@@ -302,6 +347,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
   it('settles an over-limit fragmented append and leaves another client usable', async () => {
     const onData = jest.spyOn(BatchAppendSession.prototype, 'onData');
     const size = jest.spyOn(requestSizing, 'requestSize');
+
     try {
       const events = Array.from({ length: 10001 }, (_, index) =>
         jsonEvent({ type: 'overload', data: { index } }),
@@ -326,6 +372,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
         (sum, [message]) => sum + (message.proposedMessages?.length ?? 0),
         0,
       );
+
       expect(received).toBeGreaterThan(0);
       expect(onData.mock.calls.length).toBeGreaterThan(1);
       expect(size.mock.calls[0][1]).toBe(16 * 1024 * 1024);
@@ -335,6 +382,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
         true,
       );
       const event = jsonEvent({ type: 'peer', data: {} });
+
       expect(
         (
           await peer.appendToStream('healthy-peer', event, {
@@ -344,8 +392,13 @@ describe('Mongo AppModule BatchAppend overload', () => {
         ).success,
       ).toBe(true);
       const ids: string[] = [];
-      for await (const { event: read } of peer.readStream('healthy-peer'))
-        if (read) ids.push(read.id);
+
+      for await (const { event: read } of peer.readStream('healthy-peer')) {
+        if (read) {
+          ids.push(read.id);
+        }
+      }
+
       expect(ids).toEqual([event.id]);
       expect(outcome).toBeInstanceOf(UnknownError);
     } finally {

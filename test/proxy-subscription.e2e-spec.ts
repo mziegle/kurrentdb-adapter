@@ -16,6 +16,7 @@ import { getFreePort } from './util/get-free-port';
 jest.mock('@nestjs/core', () => {
   const actual =
     jest.requireActual<typeof import('@nestjs/core')>('@nestjs/core');
+
   return {
     ...actual,
     NestFactory: { createMicroservice: () => new Promise(() => {}) },
@@ -28,6 +29,7 @@ async function bounded<T>(
   label: string,
 ): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
+
   try {
     return await Promise.race([
       promise,
@@ -61,7 +63,11 @@ describe('official live subscription through the limited probe proxy', () => {
       '--eval',
       "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
     ]);
-    if (init.exitCode !== 0) throw new Error(init.output);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_URI = `mongodb://${mongo.getHost()}:${mongo.getMappedPort(27017)}/?directConnection=true`;
     process.env.MONGODB_DATABASE = 'proxy_subscription';
@@ -71,6 +77,7 @@ describe('official live subscription through the limited probe proxy', () => {
       imports: [AppModule],
     }).compile();
     const internalPort = await getFreePort();
+
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
       options: {
@@ -97,19 +104,26 @@ describe('official live subscription through the limited probe proxy', () => {
       socket.once('close', () => sockets.delete(socket));
     });
     const port = (proxy.address() as AddressInfo).port;
+
     client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
   });
 
   afterAll(async () => {
     try {
       await client?.dispose();
-      for (const socket of sockets) socket.destroy();
-      if (proxy?.listening)
+
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+
+      if (proxy?.listening) {
         await bounded(
           new Promise<void>((resolve) => proxy.close(() => resolve())),
           5000,
           'proxy cleanup',
         );
+      }
+
       await bounded(app?.close() ?? Promise.resolve(), 10000, 'app cleanup');
     } finally {
       await mongo?.stop();
@@ -119,6 +133,7 @@ describe('official live subscription through the limited probe proxy', () => {
 
   it('delivers after the preface deadline and close waits for an established session', async () => {
     const stream = 'proxy-live';
+
     await client.appendToStream(stream, jsonEvent({ type: 'seed', data: {} }));
     const subscription = client.subscribeToStream(stream, {
       fromRevision: END,
@@ -129,17 +144,21 @@ describe('official live subscription through the limited probe proxy', () => {
       void
     >;
     let closed: Promise<void> | undefined;
+
     try {
       await bounded(caughtUp, 10000, 'subscription caught up');
       const established = [...sockets];
+
       expect(established.length).toBeGreaterThan(0);
       await new Promise((resolve) => setTimeout(resolve, 1000));
       expect(
         established.every((socket) => sockets.has(socket) && !socket.destroyed),
       ).toBe(true);
       const event = jsonEvent({ type: 'after-idle', data: { value: 42 } });
+
       await bounded(client.appendToStream(stream, event), 10000, 'append');
       const received = await bounded(iterator.next(), 10000, 'live event');
+
       expect(received.value?.event?.id).toBe(event.id);
       expect(sockets.size).toBeGreaterThan(0);
       closed = shutdownProbeProxy(proxy, 800);
@@ -149,6 +168,7 @@ describe('official live subscription through the limited probe proxy', () => {
           setTimeout(() => resolve('waiting'), 500),
         ),
       ]);
+
       expect(state).toBe('waiting');
       await bounded(closed, 3000, 'bounded proxy shutdown');
       await bounded(
@@ -164,11 +184,16 @@ describe('official live subscription through the limited probe proxy', () => {
     } finally {
       await subscription.unsubscribe();
       await client.dispose();
+
       // Node's close is graceful: an established HTTP/2 connection may remain
       // open even after cancellation. Destroy only fixture-owned sockets.
-      for (const socket of sockets) socket.destroy();
-      if (closed)
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+
+      if (closed) {
         await bounded(closed, 5000, 'proxy close after socket cleanup');
+      }
     }
   });
 });

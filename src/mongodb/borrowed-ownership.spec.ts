@@ -24,6 +24,7 @@ test('borrowed group reports cleanup only after session ends without acquiring a
     commitTransaction: () => Promise.resolve(),
     endSession: () => {
       entered();
+
       return gate;
     },
   } as unknown as ClientSession;
@@ -36,6 +37,7 @@ test('borrowed group reports cleanup only after session ends without acquiring a
     batch.borrow(release),
   );
   let completed = false;
+
   void running.then(
     () => {
       completed = true;

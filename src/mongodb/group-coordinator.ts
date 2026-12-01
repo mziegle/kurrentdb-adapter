@@ -15,48 +15,70 @@ export async function executeGroup<T, R>(
   cleanup: () => Promise<boolean> = () => Promise.resolve(true),
   borrowedOwner?: BorrowedOwnership,
 ): Promise<void> {
-  if (borrowedOwner && !batch.ownsBorrow(borrowedOwner))
+  if (borrowedOwner && !batch.ownsBorrow(borrowedOwner)) {
     throw new Error('invalid borrowed owner');
+  }
+
   const release = borrowedOwner ? undefined : batch.retain();
   let attempt = 0;
   let cleaned = false;
+
   try {
     await transaction(async () => {
       attempt = batch.beginAttempt();
-      for (const member of batch.members)
+
+      for (const member of batch.members) {
         batch.stage(attempt, member, await apply(member.value));
+      }
     });
-    if (!attempt) throw new Error('transaction did not execute callback');
+
+    if (!attempt) {
+      throw new Error('transaction did not execute callback');
+    }
+
     if (borrowedOwner) {
       cleaned = true;
       await cleanup();
     }
+
     batch.commit(attempt);
   } catch (error) {
     if (borrowedOwner && !cleaned) {
       cleaned = true;
       await cleanup();
     }
+
     // Shutdown may already have settled the batch as uncertain.
     if (!batch.members.length || batch.members[0].state !== 'settled') {
       try {
-        if (!attempt) attempt = batch.beginAttempt();
+        if (!attempt) {
+          attempt = batch.beginAttempt();
+        }
+
         let outcome: 'aborted' | 'unknown' = 'unknown';
+
         try {
           outcome = classify(error);
         } catch {
           // A broken classifier cannot establish an abort.
         }
-        if (outcome === 'aborted') batch.abort(attempt);
-        else batch.unknown(attempt);
+
+        if (outcome === 'aborted') {
+          batch.abort(attempt);
+        } else {
+          batch.unknown(attempt);
+        }
       } catch {
         // A stale token or a concurrent shutdown must not change an outcome.
       }
     }
+
     throw error;
   } finally {
     try {
-      if (!cleaned && (await cleanup())) release?.();
+      if (!cleaned && (await cleanup())) {
+        release?.();
+      }
     } catch {
       // Unknown cleanup state retains accounting and cannot mask an outcome.
     }

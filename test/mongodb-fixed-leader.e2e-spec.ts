@@ -8,6 +8,7 @@ describe('test-only fixed leader routing', () => {
   it('routes independent clients through one bounded fenced writer', async () => {
     let container: StartedTestContainer | undefined;
     let mongo: MongoClient | undefined;
+
     try {
       container = await new GenericContainer('mongo:7')
         .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
@@ -31,6 +32,7 @@ describe('test-only fixed leader routing', () => {
       );
       await mongo.connect();
       const db = mongo.db('fixed');
+
       await db.collection('fence').insertOne({
         _id: 'writer',
         owner: null,
@@ -50,6 +52,7 @@ describe('test-only fixed leader routing', () => {
         ),
       );
       const elapsed = performance.now() - start;
+
       expect(results.every((r) => r === 'committed')).toBe(true);
       expect(leader.maxActive()).toBe(1);
       const events = await db
@@ -57,6 +60,7 @@ describe('test-only fixed leader routing', () => {
         .find({}, { readConcern: { level: 'majority' } })
         .sort({ position: 1 })
         .toArray();
+
       expect(events).toHaveLength(100);
       expect(new Set(events.map((e) => e.name)).size).toBe(100);
       expect(events.map((e) => e.position)).toEqual(
@@ -86,8 +90,10 @@ describe('test-only fixed leader routing', () => {
         entered();
         await gate;
       });
+
       try {
         const first = routing.submit(gated.port, 'timed-out', 500);
+
         await Promise.race([
           started,
           new Promise<never>((_, reject) =>
@@ -114,6 +120,7 @@ describe('test-only fixed leader routing', () => {
       ).toBe(0);
       await acquire(db, token.owner, token.epoch, 'revoked');
       const stale = await routing.startLeader(mongo, db, token, 1);
+
       expect(await routing.submit(stale.port, 'stale', 1000)).toBe('unknown');
       await stale.close();
       expect(
