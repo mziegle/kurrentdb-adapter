@@ -29,7 +29,7 @@ comparison below is not a general performance claim.
 
 ## Test-only replica-set integration
 
-`test/mongodb-group-dispatcher.e2e-spec.ts` connects the dispatcher to the real
+`test/mongodb/mongodb-group-dispatcher.e2e-spec.ts` connects the dispatcher to the real
 runner and `appendGroupMember`, using a disposable single-node MongoDB 7 replica
 set. It monitors the actual commit command for majority+journal concern and
 checks ordered positions, per-stream results, tombstones, queued abort signals,
@@ -50,7 +50,7 @@ dispatcher. No automatic replay of uncertain work is authorized.
 
 ## BatchAppend uncertainty at the RPC boundary
 
-The test-only bridge in `test/mongodb-group-rpc.e2e-spec.ts` injects a lost
+The test-only bridge in `test/mongodb/mongodb-group-rpc.e2e-spec.ts` injects a lost
 acknowledgement after a real MongoDB commit. A dispatcher `unknown` is returned
 as a correlated `event_store.client.Unknown` BatchAppend status; the official
 Node client rejects each affected append with `UnknownError`. This is not proof
@@ -103,7 +103,7 @@ oversized eligible request is rejected, not silently rerouted. The app drains
 for one second on shutdown, then reports unresolved work unknown and closes
 the Mongo client. A later outcome cannot be inferred from shutdown alone.
 
-`test/mongodb-group-app.e2e-spec.ts` uses the official client against real
+`test/mongodb/mongodb-group-app.e2e-spec.ts` uses the official client against real
 AppModule instances, including default-off behavior, capacity, tombstones,
 lost acknowledgement, sealed deadlines and sequential mixed-instance ordering. The RPC bridge
 tests below are still test-only. A short, instrumented
@@ -209,7 +209,7 @@ production-readiness blocker.
 
 ## Three-node election coverage
 
-`test/mongodb-failover.e2e-spec.ts` uses Linux Docker host networking, three
+`test/mongodb/mongodb-failover.e2e-spec.ts` uses locally published loopback ports, three
 MongoDB 7 nodes, the real AppModule with the experimental flag enabled, and the
 Node Kurrent client. It pauses the primary and observes election of a different
 node. Concurrent eligible writes before and after election each share one

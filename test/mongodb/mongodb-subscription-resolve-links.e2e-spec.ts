@@ -6,9 +6,9 @@ import {
   streamNameFilter,
 } from '@kurrent/kurrentdb-client';
 import { randomUUID } from 'node:crypto';
-import { setupKurrentDbBackend } from './contracts/kurrentdb-backend';
-import { setupMongoDBBackend } from './contracts/mongodb-backend';
-import { ScavengeCapableBackend } from './contracts/contract-test-context';
+import { setupKurrentDbBackend } from '../contracts/kurrentdb-backend';
+import { setupMongoDBBackend } from './mongodb-backend';
+import { ScavengeCapableBackend } from '../contracts/contract-test-context';
 
 type ObservedEvent = {
   event?: { type: string; revision: bigint };

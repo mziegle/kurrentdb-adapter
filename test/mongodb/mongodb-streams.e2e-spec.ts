@@ -16,16 +16,16 @@ import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { Collection, Document, FindCursor, Long, MongoClient } from 'mongodb';
-import { AppModule } from '../src/app.module';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { StreamDeletedServiceError } from '../src/event-store/event-store.errors';
+import { AppModule } from '../../src/app.module';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { StreamDeletedServiceError } from '../../src/event-store/event-store.errors';
 
 import { status } from '@grpc/grpc-js';
 import {
   EVENT_STORE_BACKEND,
   EventStoreBackend,
-} from '../src/event-store/event-store-backend';
-import { getFreePort } from './util/get-free-port';
+} from '../../src/event-store/event-store-backend';
+import { getFreePort } from '../util/get-free-port';
 
 describe('MongoDB backend through the official client', () => {
   jest.setTimeout(120_000);
@@ -88,10 +88,10 @@ describe('MongoDB backend through the official client', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });
@@ -272,10 +272,10 @@ describe('MongoDB backend through the official client', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });
@@ -362,10 +362,10 @@ describe('MongoDB backend through the official client', () => {
             'event_store.client.server_features',
           ],
           protoPath: [
-            join(__dirname, '../proto/Grpc/streams.proto'),
-            join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+            join(__dirname, '../../proto/Grpc/streams.proto'),
+            join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
           ],
-          loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+          loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
           url: `127.0.0.1:${port}`,
         },
       });
@@ -493,10 +493,10 @@ describe('MongoDB backend through the official client', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });

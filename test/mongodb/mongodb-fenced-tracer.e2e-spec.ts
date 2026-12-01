@@ -1,7 +1,7 @@
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { MongoClient } from 'mongodb';
 import { acquire, protectedWrite } from './mongodb-fenced-tracer';
-import { SerialAdmission } from './serial-admission';
+import { SerialAdmission } from '../serial-admission';
 
 describe('test-only durable fence tracer', () => {
   jest.setTimeout(120_000);

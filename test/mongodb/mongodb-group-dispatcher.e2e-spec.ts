@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ClientSession, Db, MongoClient } from 'mongodb';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
-import { AppendReq } from '../src/interfaces/streams';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { MongoInfrastructureService } from '../src/mongodb/mongodb-infrastructure.service';
-import { GroupDispatcher } from '../src/mongodb/group-dispatcher';
-import { runMongoGroup } from '../src/mongodb/group-runner';
-import { StreamDeletedServiceError } from '../src/event-store/event-store.errors';
+import { AppendReq } from '../../src/interfaces/streams';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { MongoInfrastructureService } from '../../src/mongodb/mongodb-infrastructure.service';
+import { GroupDispatcher } from '../../src/mongodb/group-dispatcher';
+import { runMongoGroup } from '../../src/mongodb/group-runner';
+import { StreamDeletedServiceError } from '../../src/event-store/event-store.errors';
 
 type Request = {
   stream: string;

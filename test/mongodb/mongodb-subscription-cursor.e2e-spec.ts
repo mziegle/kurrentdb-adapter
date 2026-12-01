@@ -1,9 +1,9 @@
 import { END, START, jsonEvent } from '@kurrent/kurrentdb-client';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { setupKurrentDbBackend } from './contracts/kurrentdb-backend';
-import { setupMongoDBBackend } from './contracts/mongodb-backend';
-import { ScavengeCapableBackend } from './contracts/contract-test-context';
+import { setupKurrentDbBackend } from '../contracts/kurrentdb-backend';
+import { setupMongoDBBackend } from './mongodb-backend';
+import { ScavengeCapableBackend } from '../contracts/contract-test-context';
 
 describe.each([
   ['KurrentDB', setupKurrentDbBackend],

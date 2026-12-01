@@ -1,11 +1,11 @@
 import { EventEmitter } from 'events';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { ClientSession, Db, MongoClient, MongoError } from 'mongodb';
-import { GroupQueue } from '../src/mongodb/group-commit';
+import { GroupQueue } from '../../src/mongodb/group-commit';
 import {
   isDefinitiveGroupAbort,
   runMongoGroup,
-} from '../src/mongodb/group-runner';
+} from '../../src/mongodb/group-runner';
 
 describe('isolated Mongo group runner', () => {
   jest.setTimeout(120000);

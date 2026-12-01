@@ -2,7 +2,7 @@ import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { MongoClient } from 'mongodb';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { MongoInfrastructureService } from '../src/mongodb/mongodb-infrastructure.service';
+import { MongoInfrastructureService } from '../../src/mongodb/mongodb-infrastructure.service';
 
 describe('MongoDB event-store infrastructure', () => {
   jest.setTimeout(120_000);

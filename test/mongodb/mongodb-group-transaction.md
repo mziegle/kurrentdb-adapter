@@ -10,7 +10,7 @@ The isolated group runner's cleanup-failure and invalid-limit regressions were o
 
 ## Test-only official-client RPC bridge
 
-Run `npx jest --config test/jest-e2e.json --runInBand test/mongodb-group-rpc.e2e-spec.ts`. This fixture intercepts eligible single-event ANY appends only; it is not production wiring. Two official-client appends can share one majority+journal transaction, and a tombstoned member is rejected independently of a healthy member.
+Run `npx jest --config test/jest-e2e.json --runInBand test/mongodb/mongodb-group-rpc.e2e-spec.ts`. This fixture intercepts eligible single-event ANY appends only; it is not production wiring. Two official-client appends can share one majority+journal transaction, and a tombstoned member is rejected independently of a healthy member.
 
 The lost-ack injection commits successfully and then throws. Both dispatcher outcomes are `unknown`, the official-client requests reject with `UnknownError`, and both events are readable; the test verifies no retry of the uncertain writes. This is a bounded injected acknowledgement loss, not proof for every transport failure.
 

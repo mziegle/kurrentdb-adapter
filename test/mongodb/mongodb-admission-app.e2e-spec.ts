@@ -11,10 +11,10 @@ import {
 import { AbstractCursor, MongoClient } from 'mongodb';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { join } from 'node:path';
-import { AppModule } from '../src/app.module';
-import { EVENT_STORE_BACKEND } from '../src/event-store/event-store-backend';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { getFreePort } from './util/get-free-port';
+import { AppModule } from '../../src/app.module';
+import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { getFreePort } from '../util/get-free-port';
 
 describe('Mongo shared admission through AppModule', () => {
   jest.setTimeout(120000);
@@ -80,10 +80,10 @@ describe('Mongo shared admission through AppModule', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });

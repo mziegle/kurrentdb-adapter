@@ -12,13 +12,13 @@ import {
 import { BSON, ClientSession, MongoClient, MongoServerError } from 'mongodb';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { join } from 'node:path';
-import { AppModule } from '../src/app.module';
-import { getFreePort } from './util/get-free-port';
-import { EVENT_STORE_BACKEND } from '../src/event-store/event-store-backend';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { AppendReq } from '../src/interfaces/streams';
-import { GroupDispatcher } from '../src/mongodb/group-dispatcher';
-import { runMongoGroup } from '../src/mongodb/group-runner';
+import { AppModule } from '../../src/app.module';
+import { getFreePort } from '../util/get-free-port';
+import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { AppendReq } from '../../src/interfaces/streams';
+import { GroupDispatcher } from '../../src/mongodb/group-dispatcher';
+import { runMongoGroup } from '../../src/mongodb/group-runner';
 
 type Request = {
   stream: string;
@@ -146,10 +146,10 @@ describe('test-only Mongo group RPC bridge', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });
@@ -172,10 +172,10 @@ describe('test-only Mongo group RPC bridge', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port2}`,
       },
     });

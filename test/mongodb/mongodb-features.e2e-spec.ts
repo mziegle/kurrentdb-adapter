@@ -3,8 +3,8 @@ import {
   persistentSubscriptionToStreamSettingsFromDefaults,
   UnsupportedError,
 } from '@kurrent/kurrentdb-client';
-import { setupMongoDBBackend } from './contracts/mongodb-backend';
-import { ScavengeCapableBackend } from './contracts/contract-test-context';
+import { setupMongoDBBackend } from './mongodb-backend';
+import { ScavengeCapableBackend } from '../contracts/contract-test-context';
 import { status } from '@grpc/grpc-js';
 
 describe('MongoDB feature negotiation', () => {

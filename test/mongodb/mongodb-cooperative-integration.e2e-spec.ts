@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { ClientSession, Db, MongoClient } from 'mongodb';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
-import { Batch } from '../src/mongodb/group-commit';
-import { CooperativeDispatcher } from '../src/mongodb/cooperative-dispatcher';
-import { TransactionAdmission } from '../src/mongodb/transaction-admission';
-import { BorrowedOwnership, runMongoGroup } from '../src/mongodb/group-runner';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { MongoInfrastructureService } from '../src/mongodb/mongodb-infrastructure.service';
-import { AppendReq } from '../src/interfaces/streams';
+import { Batch } from '../../src/mongodb/group-commit';
+import { CooperativeDispatcher } from '../../src/mongodb/cooperative-dispatcher';
+import { TransactionAdmission } from '../../src/mongodb/transaction-admission';
+import {
+  BorrowedOwnership,
+  runMongoGroup,
+} from '../../src/mongodb/group-runner';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { MongoInfrastructureService } from '../../src/mongodb/mongodb-infrastructure.service';
+import { AppendReq } from '../../src/interfaces/streams';
 
 type Request = {
   stream: string;

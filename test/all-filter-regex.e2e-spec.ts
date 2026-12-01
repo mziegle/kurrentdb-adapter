@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { setupAdapterBackend } from './contracts/adapter-backend';
 import { ScavengeCapableBackend } from './contracts/contract-test-context';
 import { setupKurrentDbBackend } from './contracts/kurrentdb-backend';
-import { setupMongoDBBackend } from './contracts/mongodb-backend';
+import { setupMongoDBBackend } from './mongodb/mongodb-backend';
 
 type ObservedEvent = { event?: { type: string; streamId: string } };
 

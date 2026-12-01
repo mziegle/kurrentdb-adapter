@@ -1,7 +1,7 @@
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { Db, MongoClient } from 'mongodb';
-import { GroupQueue } from '../src/mongodb/group-commit';
-import { executeGroup } from '../src/mongodb/group-coordinator';
+import { GroupQueue } from '../../src/mongodb/group-commit';
+import { executeGroup } from '../../src/mongodb/group-coordinator';
 
 // Test-only tracer, not an implementation of the adapter's append contract.
 async function writeGroup(client: MongoClient, db: Db): Promise<void> {

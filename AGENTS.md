@@ -1,5 +1,9 @@
 # Agent Notes
 
+## Commit messages
+
+- Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) and use exactly one line. When asked for a commit message, return only that line.
+
 ## Current shape of the project
 
 - Use repo-local paths and relative references in docs, comments, and skills.

@@ -2,7 +2,7 @@
 import { createConnection, createServer, Socket } from 'node:net';
 import { Db, MongoClient } from 'mongodb';
 import { protectedWrite, Token } from './mongodb-fenced-tracer';
-import { SerialAdmission } from './serial-admission';
+import { SerialAdmission } from '../serial-admission';
 
 export type Outcome = 'committed' | 'rejected' | 'unknown';
 

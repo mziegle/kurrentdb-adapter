@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { AppModule } from '../../src/app.module';
 import { getFreePort } from '../util/get-free-port';
 import { wrapClientTimeouts } from '../util/wrap-client-timeouts';
-import { ScavengeCapableBackend } from './contract-test-context';
+import { ScavengeCapableBackend } from '../contracts/contract-test-context';
 import {
   createOperationsClient,
   createStartScavengeRequest,
   mapScavengeResponse,
   OperationsScavengeResponse,
   unaryCall,
-} from './operations-client';
+} from '../contracts/operations-client';
 
 export async function setupMongoDBBackend(
   options: { unsafeScavenge?: boolean } = {},

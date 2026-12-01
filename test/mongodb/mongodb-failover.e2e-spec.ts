@@ -9,117 +9,40 @@ import {
   WrongExpectedVersionError,
   UnknownError,
 } from '@kurrent/kurrentdb-client';
-import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import {
   ClientSession,
   CommandStartedEvent,
   CommandSucceededEvent,
   MongoClient,
 } from 'mongodb';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { join } from 'node:path';
-import { AppModule } from '../src/app.module';
-import { EVENT_STORE_BACKEND } from '../src/event-store/event-store-backend';
-import { MongoEventStoreService } from '../src/mongodb/mongodb-event-store.service';
-import { getFreePort } from './util/get-free-port';
+import { AppModule } from '../../src/app.module';
+import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
+import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { getFreePort } from '../util/get-free-port';
+import { startMongoElectionFixture } from './mongodb-election-fixture';
 
-// Host networking makes the same replica-set addresses reachable from mongod and
-// the adapter. Requires a local Linux Docker daemon with host networking.
 describe('MongoDB replica-set election through the official client', () => {
   jest.setTimeout(180_000);
-  const containers: StartedTestContainer[] = [];
-  const ports: number[] = [];
+  let replicaSet: Awaited<ReturnType<typeof startMongoElectionFixture>>;
   const previous = { ...process.env };
   let app: INestMicroservice;
   let client: KurrentDBClient;
+  let backend: MongoEventStoreService;
   let mongo: MongoClient;
-  const docker = promisify(execFile);
-
-  const hello = async (port: number): Promise<boolean> => {
-    const probe = new MongoClient(
-      `mongodb://127.0.0.1:${port}/?directConnection=true&serverSelectionTimeoutMS=1000&connectTimeoutMS=1000`,
-    );
-
-    try {
-      const result = await probe.db('admin').command({ hello: 1 });
-
-      return result.isWritablePrimary === true;
-    } catch {
-      return false;
-    } finally {
-      await probe.close();
-    }
-  };
-
-  const awaitPrimary = async (excluded?: number): Promise<number> => {
-    const deadline = Date.now() + 60_000;
-
-    while (Date.now() < deadline) {
-      for (let i = 0; i < ports.length; i++) {
-        if (i !== excluded && (await hello(ports[i]))) {
-          return i;
-        }
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-
-    throw new Error('Timed out waiting for a replica-set primary');
-  };
 
   beforeAll(async () => {
-    for (let i = 0; i < 3; i++) {
-      let port = await getFreePort();
-
-      while (ports.includes(port)) {
-        port = await getFreePort();
-      }
-
-      ports.push(port);
-      containers.push(
-        await new GenericContainer('mongo:7')
-          .withNetworkMode('host')
-          .withCommand([
-            'mongod',
-            '--replSet',
-            'rs0',
-            '--bind_ip_all',
-            '--port',
-            String(port),
-          ])
-          .withWaitStrategy(Wait.forLogMessage('Waiting for connections'))
-          .start(),
-      );
-    }
-
-    const members = ports.map((port, i) => ({
-      _id: i,
-      host: `127.0.0.1:${port}`,
-    }));
-    const init = await containers[0].exec([
-      'mongosh',
-      '--quiet',
-      '--port',
-      String(ports[0]),
-      '--eval',
-      `const r = rs.initiate(${JSON.stringify({ _id: 'rs0', members })}); if (!r.ok) throw new Error(JSON.stringify(r));`,
-    ]);
-
-    if (init.exitCode !== 0) {
-      throw new Error(init.output);
-    }
-
-    await awaitPrimary();
+    replicaSet = await startMongoElectionFixture();
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_EXPERIMENTAL_GROUP_COMMIT = 'true';
     process.env.MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER = 'true';
-    process.env.MONGODB_URI = `mongodb://${ports.map((p) => `127.0.0.1:${p}`).join(',')}/?replicaSet=rs0&serverSelectionTimeoutMS=30000&heartbeatFrequencyMS=500`;
+    process.env.MONGODB_URI = replicaSet.uri;
     process.env.MONGODB_DATABASE = 'adapter_failover_test';
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    const backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
+
+    backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
 
     mongo = backend['infrastructure'].getClient();
     Object.assign(mongo.options, { monitorCommands: true });
@@ -133,10 +56,10 @@ describe('MongoDB replica-set election through the official client', () => {
           'event_store.client.server_features',
         ],
         protoPath: [
-          join(__dirname, '../proto/Grpc/streams.proto'),
-          join(__dirname, '../proto/Grpc/serverfeatures.proto'),
+          join(__dirname, '../../proto/Grpc/streams.proto'),
+          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
         ],
-        loader: { includeDirs: [join(__dirname, '../proto/Grpc')] },
+        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
         url: `127.0.0.1:${port}`,
       },
     });
@@ -147,7 +70,7 @@ describe('MongoDB replica-set election through the official client', () => {
   afterAll(async () => {
     await client?.dispose();
     await app?.close();
-    await Promise.all(containers.map((container) => container.stop()));
+    await replicaSet?.stop();
     process.env = previous;
   });
 
@@ -210,11 +133,11 @@ describe('MongoDB replica-set election through the official client', () => {
       // Waiting for the first acknowledgement forces two independent groups.
       expect(committed.size).toBe(2);
       verifyCommits();
-      const oldPrimary = await awaitPrimary();
+      const oldPrimary = await replicaSet.primary();
 
-      await docker('docker', ['pause', containers[oldPrimary].getId()]);
+      await replicaSet.pause(oldPrimary);
       try {
-        expect(await awaitPrimary(oldPrimary)).not.toBe(oldPrimary);
+        expect(await replicaSet.primary(oldPrimary)).not.toBe(oldPrimary);
 
         for (const { stream, event } of before) {
           const found: string[] = [];
@@ -281,7 +204,7 @@ describe('MongoDB replica-set election through the official client', () => {
           ).toBe([...acknowledged, ...later][index].position!.commit);
         }
       } finally {
-        await docker('docker', ['unpause', containers[oldPrimary].getId()]);
+        await replicaSet.unpause(oldPrimary);
       }
     } finally {
       mongo.off('commandStarted', onStarted);
@@ -290,7 +213,20 @@ describe('MongoDB replica-set election through the official client', () => {
   });
 
   it('reports a simulated lost grouped acknowledgement after election as unknown without replay', async () => {
-    const oldPrimary = await awaitPrimary();
+    const oldPrimary = await replicaSet.primary();
+    const items = ['group-uncertain-a', 'group-uncertain-b'].map((stream) => ({
+      stream,
+      event: jsonEvent({ type: 'uncertain-election', data: { stream } }),
+    }));
+    const streamsToQueue = new Set(items.map(({ stream }) => stream));
+    const dispatcher = backend['groupDispatcher']!;
+    const enqueue = dispatcher.enqueue.bind(
+      dispatcher,
+    ) as typeof dispatcher.enqueue;
+    let markQueued!: () => void;
+    const queued = new Promise<void>((resolve) => {
+      markQueued = resolve;
+    });
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -312,13 +248,27 @@ describe('MongoDB replica-set election through the official client', () => {
           throw new Error('simulated lost acknowledgement');
         }
       });
-    const items = ['group-uncertain-a', 'group-uncertain-b'].map((stream) => ({
-      stream,
-      event: jsonEvent({ type: 'uncertain-election', data: { stream } }),
-    }));
+    const enqueueSpy = jest
+      .spyOn(dispatcher, 'enqueue')
+      .mockImplementation((...args) => {
+        const result = enqueue(...args);
+
+        streamsToQueue.delete(args[0].stream);
+
+        if (streamsToQueue.size === 0) {
+          markQueued();
+        }
+
+        return result;
+      });
+    let releaseAdmission: (() => void) | undefined;
+    let setupTimer: ReturnType<typeof setTimeout> | undefined;
     let paused = false;
 
     try {
+      // Hold admission until both RPCs reach the dispatcher. It seals the group
+      // after acquiring admission, so transport timing cannot split this batch.
+      releaseAdmission = await backend['admission']!.acquire(1);
       const results = Promise.allSettled(
         items.map(({ stream, event }) =>
           client.appendToStream(stream, event, {
@@ -328,20 +278,20 @@ describe('MongoDB replica-set election through the official client', () => {
         ),
       );
 
-      await Promise.race([
-        committed,
-        new Promise<never>((_, reject) => {
-          const timer = setTimeout(
-            () => reject(new Error('commit was not reached')),
-            20000,
-          );
+      const setupDeadline = new Promise<never>((_, reject) => {
+        setupTimer = setTimeout(
+          () => reject(new Error('both appends did not reach a shared commit')),
+          20_000,
+        );
+      });
 
-          void committed.then(() => clearTimeout(timer));
-        }),
-      ]);
-      await docker('docker', ['pause', containers[oldPrimary].getId()]);
+      await Promise.race([queued, setupDeadline]);
+      releaseAdmission();
+      await Promise.race([committed, setupDeadline]);
+      clearTimeout(setupTimer);
+      await replicaSet.pause(oldPrimary);
       paused = true;
-      expect(await awaitPrimary(oldPrimary)).not.toBe(oldPrimary);
+      expect(await replicaSet.primary(oldPrimary)).not.toBe(oldPrimary);
       release();
 
       for (const result of await results) {
@@ -369,11 +319,14 @@ describe('MongoDB replica-set election through the official client', () => {
         expect(ids).toEqual([event.id]);
       }
     } finally {
+      clearTimeout(setupTimer);
+      releaseAdmission?.();
       release();
+      enqueueSpy.mockRestore();
       spy.mockRestore();
 
       if (paused) {
-        await docker('docker', ['unpause', containers[oldPrimary].getId()]);
+        await replicaSet.unpause(oldPrimary);
       }
     }
   });
@@ -387,11 +340,11 @@ describe('MongoDB replica-set election through the official client', () => {
     });
 
     expect(ack.nextExpectedRevision).toBe(0n);
-    const oldPrimary = await awaitPrimary();
+    const oldPrimary = await replicaSet.primary();
 
-    await docker('docker', ['pause', containers[oldPrimary].getId()]);
+    await replicaSet.pause(oldPrimary);
     try {
-      const newPrimary = await awaitPrimary(oldPrimary);
+      const newPrimary = await replicaSet.primary(oldPrimary);
 
       expect(newPrimary).not.toBe(oldPrimary);
       const events: unknown[] = [];
@@ -426,7 +379,7 @@ describe('MongoDB replica-set election through the official client', () => {
       expect(after.map((event) => event?.id)).toEqual([first.id, second.id]);
       expect(after.map((event) => Number(event?.revision))).toEqual([0, 1]);
     } finally {
-      await docker('docker', ['unpause', containers[oldPrimary].getId()]);
+      await replicaSet.unpause(oldPrimary);
     }
   });
 });
