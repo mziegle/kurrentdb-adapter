@@ -1081,7 +1081,18 @@ export class MongoEventStoreService implements EventStoreBackend {
         };
       }
 
-      throw error;
+      if (
+        error instanceof GroupDispatchError ||
+        (error instanceof Error &&
+          'code' in error &&
+          error.code === status.OUT_OF_RANGE)
+      ) {
+        throw error;
+      }
+
+      // The write may have committed even if the driver reported an error.
+      // Settle this correlation without tearing down the shared BatchAppend RPC.
+      throw new GroupDispatchError('unknown', error);
     }
     const common = {
       correlationId: first.correlationId,
