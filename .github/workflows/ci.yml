@@ -35,11 +35,23 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Build test container image
-        run: npm run container:build
-
       - name: Run unit tests
         run: npm test -- --runInBand --passWithNoTests
+
+      - name: Pull end-to-end test images
+        run: |
+          for image in mongo:7 postgres:16-alpine docker.kurrent.io/kurrent-latest/kurrentdb:latest; do
+            for attempt in 1 2 3; do
+              if timeout 90s docker pull "$image"; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::Could not pull $image after $attempt attempts"
+                exit 1
+              fi
+              sleep "$((attempt * 5))"
+            done
+          done
 
       - name: Run contract end-to-end tests
         env:

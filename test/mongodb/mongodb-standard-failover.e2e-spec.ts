@@ -12,7 +12,12 @@ import {
   streamNameFilter,
   UnknownError,
 } from '@kurrent/kurrentdb-client';
-import { ClientSession, MongoClient } from 'mongodb';
+import {
+  ClientSession,
+  MongoClient,
+  MongoNetworkError,
+  MongoServerSelectionError,
+} from 'mongodb';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -392,9 +397,32 @@ describe('MongoDB standard write path across replica-set elections', () => {
       primaryPaused = false;
       const deadline = Date.now() + 30_000;
 
-      while ((await replicaSet.rollbackId(oldPrimary)) === rollbackId) {
+      let lastProbeError: unknown;
+
+      for (;;) {
+        try {
+          if ((await replicaSet.rollbackId(oldPrimary)) !== rollbackId) {
+            break;
+          }
+
+          lastProbeError = undefined;
+        } catch (error) {
+          if (
+            !(
+              error instanceof MongoNetworkError ||
+              error instanceof MongoServerSelectionError
+            )
+          ) {
+            throw error;
+          }
+
+          lastProbeError = error;
+        }
+
         if (Date.now() >= deadline) {
-          throw new Error('The previous primary did not roll back');
+          throw new Error('The previous primary did not roll back', {
+            cause: lastProbeError,
+          });
         }
 
         await delay(250);

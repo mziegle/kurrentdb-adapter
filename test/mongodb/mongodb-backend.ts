@@ -23,7 +23,7 @@ export async function setupMongoDBBackend(
   let app: INestMicroservice | undefined;
   let client: KurrentDBClient | undefined;
   let operationsClient: ReturnType<typeof createOperationsClient> | undefined;
-  let grpcPort = await getFreePort();
+  let grpcPort: number;
   const keys = [
     'EVENT_STORE_BACKEND',
     'MONGODB_URI',
@@ -52,30 +52,48 @@ export async function setupMongoDBBackend(
   }
 
   async function startApp(): Promise<void> {
-    const fixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    for (let attempt = 0; ; attempt++) {
+      const fixture = await Test.createTestingModule({
+        imports: [AppModule],
+      }).compile();
 
-    app = fixture.createNestMicroservice({
-      transport: Transport.GRPC,
-      options: {
-        package: [
-          'event_store.client.operations',
-          'event_store.client.persistent_subscriptions',
-          'event_store.client.streams',
-          'event_store.client.server_features',
-        ],
-        protoPath: [
-          join(__dirname, '../../proto/Grpc/operations.proto'),
-          join(__dirname, '../../proto/Grpc/persistent.proto'),
-          join(__dirname, '../../proto/Grpc/streams.proto'),
-          join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
-        ],
-        loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
-        url: `127.0.0.1:${grpcPort}`,
-      },
-    });
-    await app.listen();
+      grpcPort = await getFreePort();
+      app = fixture.createNestMicroservice({
+        transport: Transport.GRPC,
+        options: {
+          package: [
+            'event_store.client.operations',
+            'event_store.client.persistent_subscriptions',
+            'event_store.client.streams',
+            'event_store.client.server_features',
+          ],
+          protoPath: [
+            join(__dirname, '../../proto/Grpc/operations.proto'),
+            join(__dirname, '../../proto/Grpc/persistent.proto'),
+            join(__dirname, '../../proto/Grpc/streams.proto'),
+            join(__dirname, '../../proto/Grpc/serverfeatures.proto'),
+          ],
+          loader: { includeDirs: [join(__dirname, '../../proto/Grpc')] },
+          url: `127.0.0.1:${grpcPort}`,
+        },
+      });
+      try {
+        await app.listen();
+        break;
+      } catch (error) {
+        if (
+          attempt === 2 ||
+          !(error instanceof Error) ||
+          !error.message.includes('EADDRINUSE')
+        ) {
+          throw error;
+        }
+
+        await app.close();
+        app = undefined;
+      }
+    }
+
     client = wrapClientTimeouts(
       KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${grpcPort}?tls=false`,
     );
@@ -134,7 +152,6 @@ export async function setupMongoDBBackend(
       operationsClient?.close();
       await client?.dispose();
       await app?.close();
-      grpcPort = await getFreePort();
       await startApp();
     },
     startScavenge: async () => {
