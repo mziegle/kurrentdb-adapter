@@ -3,6 +3,7 @@ import { Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import {
   AllStreamResolvedEvent,
+  END,
   jsonEvent,
   KurrentDBClient,
   NO_STREAM,
@@ -12,7 +13,9 @@ import {
   UnknownError,
 } from '@kurrent/kurrentdb-client';
 import { ClientSession, MongoClient } from 'mongodb';
+import { once } from 'node:events';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AppModule } from '../../src/app.module';
 import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
 import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
@@ -95,7 +98,7 @@ describe('MongoDB standard write path across replica-set elections', () => {
   }
 
   beforeAll(async () => {
-    replicaSet = await startMongoElectionFixture();
+    replicaSet = await startMongoElectionFixture({ enableTestCommands: true });
     Object.assign(process.env, {
       EVENT_STORE_BACKEND: 'mongodb',
       MONGODB_URI: `${replicaSet.uri}&connectTimeoutMS=5000&socketTimeoutMS=5000`,
@@ -264,6 +267,175 @@ describe('MongoDB standard write path across replica-set elections', () => {
       }
     },
   );
+
+  it('withholds rollback candidates from $all and does not checkpoint past their replacement', async () => {
+    const stream = 'standard-all-rollback';
+    const filter = streamNameFilter({ prefixes: [stream] });
+    const [seed, rolledBack, replacement, sentinel] = [0, 1, 1, 2].map(
+      eventFor,
+    );
+    const pausedFollowers = new Set<number>();
+
+    async function append(
+      event: ReturnType<typeof eventFor>,
+      streamState: typeof NO_STREAM | bigint,
+      acknowledgements?: number,
+    ) {
+      if (acknowledgements === undefined) {
+        return client.appendToStream(stream, event, {
+          credentials: appendCredentials,
+          streamState,
+          deadline: 20_000,
+        });
+      }
+
+      // Override one real transaction to set up the otherwise unreachable
+      // rollback candidate. The adapter's ordinary write concern stays intact.
+      const session = mongo.startSession();
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const start = ClientSession.prototype.startTransaction;
+
+      jest
+        .spyOn(session, 'startTransaction')
+        .mockImplementationOnce((options) => {
+          start.call(session, {
+            ...options,
+            writeConcern: { w: acknowledgements, j: true },
+          });
+        });
+      const spy = jest
+        .spyOn(mongo, 'startSession')
+        .mockReturnValueOnce(session);
+
+      try {
+        return await append(event, streamState);
+      } finally {
+        spy.mockRestore();
+        await session.endSession();
+      }
+    }
+
+    async function readAllIds() {
+      const ids: string[] = [];
+
+      for await (const { event } of client.readAll({
+        fromPosition: START,
+        filter,
+        deadline: 20_000,
+      })) {
+        if (event) {
+          ids.push(event.id);
+        }
+      }
+
+      return ids;
+    }
+
+    const anchor = (await append(seed, NO_STREAM, 3)).position;
+
+    if (!anchor) {
+      throw new Error('Initial append did not return a checkpoint');
+    }
+
+    const oldPrimary = await replicaSet.primary();
+    const rollbackId = await replicaSet.rollbackId(oldPrimary);
+    let primaryPaused = false;
+    const followers = [0, 1, 2].filter((index) => index !== oldPrimary);
+    const subscriptions: ReturnType<KurrentDBClient['subscribeToAll']>[] = [];
+
+    try {
+      await Promise.all(
+        followers.map(async (index) => {
+          pausedFollowers.add(index);
+          await replicaSet.setReplicationPaused(index, true);
+        }),
+      );
+
+      const candidate = await append(rolledBack, 0n, 1);
+
+      expect(candidate.nextExpectedRevision).toBe(1n);
+
+      const fromAnchor = client.subscribeToAll({
+        fromPosition: anchor,
+        filter,
+      });
+
+      subscriptions.push(fromAnchor);
+      const fromEnd = client.subscribeToAll({ fromPosition: END, filter });
+
+      subscriptions.push(fromEnd);
+      const anchorIterator = fromAnchor[
+        Symbol.asyncIterator
+      ]() as AsyncIterator<AllStreamResolvedEvent, void>;
+      const endIterator = fromEnd[Symbol.asyncIterator]() as AsyncIterator<
+        AllStreamResolvedEvent,
+        void
+      >;
+
+      await Promise.all([
+        within(once(fromAnchor, 'caughtUp'), '$all from the saved checkpoint'),
+        within(once(fromEnd, 'caughtUp'), '$all from END'),
+        expect(readAllIds()).resolves.toEqual([seed.id]),
+      ]);
+
+      await replicaSet.pause(oldPrimary);
+      primaryPaused = true;
+
+      for (const index of followers) {
+        await replicaSet.setReplicationPaused(index, false);
+        pausedFollowers.delete(index);
+      }
+
+      await replicaSet.primary(oldPrimary);
+
+      await replicaSet.unpause(oldPrimary);
+      primaryPaused = false;
+      const deadline = Date.now() + 30_000;
+
+      while ((await replicaSet.rollbackId(oldPrimary)) === rollbackId) {
+        if (Date.now() >= deadline) {
+          throw new Error('The previous primary did not roll back');
+        }
+
+        await delay(250);
+      }
+
+      const final = await append(replacement, 0n);
+
+      // A stale END cursor would skip the replacement at this reused position.
+      expect(final.position).toEqual(candidate.position);
+      await append(sentinel, 1n);
+      const next = await Promise.all([
+        within(
+          anchorIterator.next(),
+          'the replacement from the saved checkpoint',
+        ),
+        within(endIterator.next(), 'the replacement from END'),
+      ]);
+
+      for (const result of next) {
+        expect(result.value?.event?.id).toBe(replacement.id);
+        expect(result.value?.event?.position).toEqual(final.position);
+      }
+
+      await expect(readAllIds()).resolves.toEqual([
+        seed.id,
+        replacement.id,
+        sentinel.id,
+      ]);
+    } finally {
+      try {
+        await Promise.all([
+          ...(primaryPaused ? [replicaSet.unpause(oldPrimary)] : []),
+          ...[...pausedFollowers].map((index) =>
+            replicaSet.setReplicationPaused(index, false),
+          ),
+        ]);
+      } finally {
+        await Promise.all(subscriptions.map((sub) => sub.unsubscribe()));
+      }
+    }
+  });
 
   it('resumes $all from a saved checkpoint after election and adapter restart', async () => {
     const stream = 'standard-subscription';

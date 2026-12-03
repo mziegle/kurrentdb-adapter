@@ -1,0 +1,33 @@
+{
+  "node": "v26.12.0",
+  "workers": 8,
+  "batchSize": 10,
+  "payloadBytes": 1024,
+  "secondsPerStage": 60,
+  "duplicates": 0,
+  "unexpected": 0,
+  "orderViolations": 0,
+  "stages": [
+    {
+      "targetEventsPerSecond": 800,
+      "plannedBatches": 4800,
+      "attemptedBatches": 4800,
+      "acknowledgedBatches": 4800,
+      "acknowledgedDuringStagePerSecond": 799.8333333333334,
+      "eventsSeenDuringStagePerSecond": 799.8333333333334,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 14.1,
+        "p99": 15.04
+      },
+      "deliveryMs": {
+        "p95": 14.52,
+        "p99": 25.71
+      },
+      "dispatchDelayP95Ms": 0.25,
+      "drainMs": 30,
+      "elapsedMs": 60000
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "node": "v26.12.0",
+  "workers": 8,
+  "batchSize": 10,
+  "payloadBytes": 1024,
+  "secondsPerStage": 10,
+  "duplicates": 0,
+  "unexpected": 0,
+  "orderViolations": 0,
+  "stages": [
+    {
+      "targetEventsPerSecond": 100,
+      "plannedBatches": 100,
+      "attemptedBatches": 100,
+      "acknowledgedBatches": 100,
+      "acknowledgedDuringStagePerSecond": 100,
+      "eventsSeenDuringStagePerSecond": 100,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 42.76,
+        "p99": 42.87
+      },
+      "deliveryMs": {
+        "p95": 51.61,
+        "p99": 51.97
+      },
+      "dispatchDelayP95Ms": 0,
+      "drainMs": 0,
+      "elapsedMs": 10000
+    },
+    {
+      "targetEventsPerSecond": 200,
+      "plannedBatches": 200,
+      "attemptedBatches": 200,
+      "acknowledgedBatches": 200,
+      "acknowledgedDuringStagePerSecond": 200,
+      "eventsSeenDuringStagePerSecond": 199,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 51.6,
+        "p99": 51.94
+      },
+      "deliveryMs": {
+        "p95": 52.14,
+        "p99": 91.01
+      },
+      "dispatchDelayP95Ms": 0.54,
+      "drainMs": 1,
+      "elapsedMs": 10000
+    },
+    {
+      "targetEventsPerSecond": 400,
+      "plannedBatches": 400,
+      "attemptedBatches": 400,
+      "acknowledgedBatches": 400,
+      "acknowledgedDuringStagePerSecond": 399,
+      "eventsSeenDuringStagePerSecond": 399,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 26.73,
+        "p99": 26.88
+      },
+      "deliveryMs": {
+        "p95": 26.93,
+        "p99": 27.63
+      },
+      "dispatchDelayP95Ms": 0.23,
+      "drainMs": 16,
+      "elapsedMs": 10000
+    },
+    {
+      "targetEventsPerSecond": 800,
+      "plannedBatches": 800,
+      "attemptedBatches": 800,
+      "acknowledgedBatches": 800,
+      "acknowledgedDuringStagePerSecond": 799,
+      "eventsSeenDuringStagePerSecond": 799,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 13.78,
+        "p99": 17.26
+      },
+      "deliveryMs": {
+        "p95": 14.26,
+        "p99": 26.07
+      },
+      "dispatchDelayP95Ms": 0.4,
+      "drainMs": 29,
+      "elapsedMs": 10000
+    },
+    {
+      "targetEventsPerSecond": 1600,
+      "plannedBatches": 1600,
+      "attemptedBatches": 1600,
+      "acknowledgedBatches": 1600,
+      "acknowledgedDuringStagePerSecond": 1598,
+      "eventsSeenDuringStagePerSecond": 1598,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 19.21,
+        "p99": 26.2
+      },
+      "deliveryMs": {
+        "p95": 20.09,
+        "p99": 29.59
+      },
+      "dispatchDelayP95Ms": 0.4,
+      "drainMs": 36,
+      "elapsedMs": 10000
+    },
+    {
+      "targetEventsPerSecond": 3200,
+      "plannedBatches": 3200,
+      "attemptedBatches": 1368,
+      "acknowledgedBatches": 1368,
+      "acknowledgedDuringStagePerSecond": 1360,
+      "eventsSeenDuringStagePerSecond": 1354,
+      "failedOrUnknown": [],
+      "missingAcknowledgedEvents": 0,
+      "writeMs": {
+        "p95": 107.25,
+        "p99": 129.23
+      },
+      "deliveryMs": {
+        "p95": 138.36,
+        "p99": 167.8
+      },
+      "dispatchDelayP95Ms": 5396.28,
+      "drainMs": 72,
+      "elapsedMs": 10000
+    }
+  ]
+}

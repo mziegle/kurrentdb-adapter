@@ -23,7 +23,9 @@ class ReplicaSetNetworkContainer extends GenericContainer {
   }
 }
 
-export async function startMongoElectionFixture() {
+export async function startMongoElectionFixture({
+  enableTestCommands = false,
+} = {}) {
   const ports: number[] = [];
 
   while (ports.length < 3) {
@@ -39,6 +41,12 @@ export async function startMongoElectionFixture() {
   let networkOwner: StartedTestContainer | undefined;
   const addresses = ports.map((port) => `127.0.0.1:${port}`);
   const uri = `mongodb://${addresses.join(',')}/?replicaSet=rs0&serverSelectionTimeoutMS=30000&heartbeatFrequencyMS=500`;
+
+  function directClient(index: number, socketTimeoutMS = 1000) {
+    return new MongoClient(
+      `mongodb://${addresses[index]}/?directConnection=true&serverSelectionTimeoutMS=1000&connectTimeoutMS=1000&socketTimeoutMS=${socketTimeoutMS}`,
+    );
+  }
 
   async function stop() {
     try {
@@ -58,9 +66,7 @@ export async function startMongoElectionFixture() {
           continue;
         }
 
-        const probe = new MongoClient(
-          `mongodb://${address}/?directConnection=true&serverSelectionTimeoutMS=1000&connectTimeoutMS=1000&socketTimeoutMS=1000`,
-        );
+        const probe = directClient(index);
 
         try {
           const result = await probe.db('admin').command({ hello: 1 });
@@ -112,6 +118,9 @@ export async function startMongoElectionFixture() {
           '--bind_ip_all',
           '--port',
           String(port),
+          ...(enableTestCommands
+            ? ['--setParameter', 'enableTestCommands=1']
+            : []),
         ])
         .withWaitStrategy(Wait.forLogMessage('Waiting for connections'))
         .start();
@@ -142,6 +151,48 @@ export async function startMongoElectionFixture() {
   return {
     uri,
     primary,
+    async setReplicationPaused(index: number, paused: boolean) {
+      const probe = directClient(index, 20_000);
+
+      try {
+        const admin = probe.db('admin');
+        const result: { count?: unknown } = await admin.command({
+          configureFailPoint: 'stopReplProducer',
+          mode: paused ? 'alwaysOn' : 'off',
+        });
+
+        if (paused) {
+          if (typeof result.count !== 'number') {
+            throw new Error('MongoDB did not report the failpoint entry count');
+          }
+
+          await admin.command({
+            waitForFailPoint: 'stopReplProducer',
+            timesEntered: result.count + 1,
+            maxTimeMS: 15_000,
+          });
+        }
+      } finally {
+        await probe.close();
+      }
+    },
+    async rollbackId(index: number) {
+      const probe = directClient(index);
+
+      try {
+        const { rbid }: { rbid?: unknown } = await probe
+          .db('admin')
+          .command({ replSetGetRBID: 1 });
+
+        if (typeof rbid !== 'number') {
+          throw new Error('MongoDB did not report a rollback ID');
+        }
+
+        return rbid;
+      } finally {
+        await probe.close();
+      }
+    },
     async pause(index: number) {
       await runtime.container.getById(containers[index].getId()).pause();
     },

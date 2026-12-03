@@ -817,7 +817,7 @@ export class MongoEventStoreService implements EventStoreBackend {
         .getClient()
         .db(this.infrastructure.getDatabaseName())
         .collection('stream_events')
-        .find(filter)
+        .find(filter, { readConcern: { level: 'majority' } })
         .sort({ position: backwards ? -1 : 1 })
         .limit(options.count === undefined ? 100 : toNumber(options.count));
       const rows = await this.readCursor(cursor, cleanup, () =>
@@ -1145,7 +1145,10 @@ export class MongoEventStoreService implements EventStoreBackend {
 
     if (options.all?.end !== undefined) {
       const last = await this.trackRead(async (cleanup) => {
-        const cursor = events.find().sort({ position: -1 }).limit(1);
+        const cursor = events
+          .find({}, { readConcern: { level: 'majority' } })
+          .sort({ position: -1 })
+          .limit(1);
 
         return this.readCursor(cursor, cleanup, () => cursor.next());
       });
@@ -1160,7 +1163,10 @@ export class MongoEventStoreService implements EventStoreBackend {
       const observedVersion = this.subscriptionNotifier.observe();
       const rows = await this.trackRead(async (cleanup) => {
         const cursor = events
-          .find({ ...filter, position: { $gt: position } })
+          .find(
+            { ...filter, position: { $gt: position } },
+            { readConcern: { level: 'majority' } },
+          )
           .sort({ position: 1 })
           .limit(256);
 
