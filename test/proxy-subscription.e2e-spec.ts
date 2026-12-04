@@ -1,4 +1,9 @@
-import { AddressInfo, Server, Socket } from 'node:net';
+import { AddressInfo, connect, Server, Socket } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { get as httpsGet } from 'node:https';
+import { tmpdir } from 'node:os';
+import { connect as tlsConnect } from 'node:tls';
 import { once } from 'node:events';
 import { join } from 'node:path';
 import { INestMicroservice } from '@nestjs/common';
@@ -10,6 +15,7 @@ import { AppModule } from '../src/app.module';
 import { shutdownProbeProxy, startProbeProxy } from '../src/main';
 import { AdapterStatsService } from '../src/operations/adapter-stats.service';
 import { getFreePort } from './util/get-free-port';
+import { loadProbeTls } from '../src/probe-tls';
 
 // Importing main normally starts a second application. Keep its bootstrap pending;
 // the real proxy function and the test's real AppModule are otherwise untouched.
@@ -48,6 +54,7 @@ describe('official live subscription through the limited probe proxy', () => {
   let mongo: StartedTestContainer;
   let app: INestMicroservice;
   let proxy: Server;
+  let internalPort: number;
   let client: KurrentDBClient;
   const sockets = new Set<Socket>();
 
@@ -76,7 +83,8 @@ describe('official live subscription through the limited probe proxy', () => {
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    const internalPort = await getFreePort();
+
+    internalPort = await getFreePort();
 
     app = fixture.createNestMicroservice({
       transport: Transport.GRPC,
@@ -128,6 +136,169 @@ describe('official live subscription through the limited probe proxy', () => {
     } finally {
       await mongo?.stop();
       process.env = previous;
+    }
+  });
+
+  it('serves verified TLS gRPC and HTTPS probes and closes pending handshakes', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'adapter-tls-'));
+    const certFile = join(directory, 'cert.pem');
+    const keyFile = join(directory, 'key.pem');
+    let secureProxy: Server | undefined;
+    let secureClient: KurrentDBClient | undefined;
+    let plaintextClient: KurrentDBClient | undefined;
+    let pendingHandshake: Socket | undefined;
+
+    try {
+      const caFile = join(directory, 'ca.pem');
+      const caKey = join(directory, 'ca-key.pem');
+      const csr = join(directory, 'server.csr');
+      const extensions = join(directory, 'server.ext');
+      const openssl = (args: string[]) => {
+        execFileSync('openssl', args, { stdio: 'ignore' });
+      };
+
+      openssl([
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=Adapter test CA',
+        '-keyout',
+        caKey,
+        '-out',
+        caFile,
+      ]);
+      openssl([
+        'req',
+        '-new',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-subj',
+        '/CN=localhost',
+        '-keyout',
+        keyFile,
+        '-out',
+        csr,
+      ]);
+      writeFileSync(
+        extensions,
+        'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n',
+      );
+      openssl([
+        'x509',
+        '-req',
+        '-in',
+        csr,
+        '-CA',
+        caFile,
+        '-CAkey',
+        caKey,
+        '-CAcreateserial',
+        '-days',
+        '1',
+        '-extfile',
+        extensions,
+        '-out',
+        certFile,
+      ]);
+
+      const tls = loadProbeTls({
+        GRPC_TLS_CERT_FILE: certFile,
+        GRPC_TLS_KEY_FILE: keyFile,
+      });
+
+      secureProxy = await startProbeProxy(
+        '127.0.0.1:0',
+        `127.0.0.1:${internalPort}`,
+        app.get(AdapterStatsService),
+        tls,
+      );
+      const port = (secureProxy.address() as AddressInfo).port;
+      const ca = readFileSync(caFile);
+      const event = jsonEvent({ type: 'tls-smoke', data: {} });
+
+      secureClient = KurrentDBClient.connectionString(
+        `kurrentdb://localhost:${port}?tls=true&tlsCaFile=${caFile}`,
+      );
+      await bounded(
+        secureClient.appendToStream('proxy-tls', event, { deadline: 3000 }),
+        5000,
+        'TLS append',
+      );
+
+      const received: string[] = [];
+
+      for await (const { event: stored } of secureClient.readStream(
+        'proxy-tls',
+        {
+          deadline: 3000,
+        },
+      )) {
+        if (stored) {
+          received.push(stored.id);
+        }
+      }
+
+      expect(received).toEqual([event.id]);
+
+      const health = new Promise<number | undefined>((resolve, reject) => {
+        httpsGet(
+          {
+            hostname: 'localhost',
+            port,
+            path: '/health/live',
+            ca,
+            agent: false,
+          },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          },
+        ).once('error', reject);
+      });
+
+      await expect(bounded(health, 3000, 'HTTPS health probe')).resolves.toBe(
+        204,
+      );
+
+      const untrusted = tlsConnect({ host: 'localhost', port });
+
+      try {
+        await expect(
+          bounded(once(untrusted, 'secureConnect'), 3000, 'untrusted TLS'),
+        ).rejects.toMatchObject({ code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' });
+      } finally {
+        untrusted.destroy();
+      }
+
+      plaintextClient = KurrentDBClient.connectionString`kurrentdb://localhost:${port}?tls=false`;
+      const plaintext = plaintextClient.readStream('proxy-tls', {
+        deadline: 1000,
+      });
+
+      await expect(plaintext[Symbol.asyncIterator]().next()).rejects.toThrow();
+
+      pendingHandshake = connect(port, 'localhost');
+      await once(pendingHandshake, 'connect');
+      const closed = once(pendingHandshake, 'close');
+
+      await shutdownProbeProxy(secureProxy, 50);
+      await bounded(closed, 1000, 'pending TLS handshake shutdown');
+    } finally {
+      pendingHandshake?.destroy();
+      await secureClient?.dispose();
+      await plaintextClient?.dispose();
+
+      if (secureProxy?.listening) {
+        await shutdownProbeProxy(secureProxy, 50);
+      }
+
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

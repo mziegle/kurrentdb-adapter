@@ -19,6 +19,8 @@ import { AdapterStatsService } from './operations/adapter-stats.service';
 import { appLogger } from './shared/logger';
 import { parseGrpcReceiveLimit } from './grpc-receive-limit';
 import { EventEmitter } from 'node:events';
+import { createServer as createTlsServer, TlsOptions } from 'node:tls';
+import { loadProbeTls } from './probe-tls';
 
 const proxySockets = new WeakMap<NetServer, Set<Socket>>();
 const proxyShutdowns = new WeakMap<NetServer, Promise<void>>();
@@ -136,6 +138,11 @@ async function bootstrap() {
   const internalGrpcUrl =
     process.env.INTERNAL_GRPC_URL ?? deriveInternalGrpcUrl(grpcUrl);
   const protoDir = resolveProtoDir();
+  const tls = loadProbeTls(process.env);
+
+  if (tls) {
+    requireLoopbackUpstream(internalGrpcUrl);
+  }
 
   const app = await NestFactory.createMicroservice<MicroserviceOptions>(
     AppModule,
@@ -172,7 +179,12 @@ async function bootstrap() {
   await app.listen();
 
   const stats = app.get(AdapterStatsService);
-  const proxyServer = await startProbeProxy(grpcUrl, internalGrpcUrl, stats);
+  const proxyServer = await startProbeProxy(
+    grpcUrl,
+    internalGrpcUrl,
+    stats,
+    tls,
+  );
 
   registerProxyShutdown(proxyServer, app);
   const proxyAddress = proxyServer.address() as AddressInfo;
@@ -182,6 +194,7 @@ async function bootstrap() {
       event: 'probe_proxy_started',
       listenAddress: `${proxyAddress.address}:${proxyAddress.port}`,
       upstreamAddress: internalGrpcUrl,
+      tls: Boolean(tls),
     },
     'Probe proxy listening',
   );
@@ -225,15 +238,24 @@ function parseTcpEndpoint(urlOrHostPort: string): {
   const port = parsed.port ? Number(parsed.port) : 2113;
 
   return {
-    host: parsed.hostname,
+    host: parsed.hostname.replace(/^\[(.*)\]$/, '$1'),
     port,
   };
+}
+
+function requireLoopbackUpstream(url: string): void {
+  const { host } = parseTcpEndpoint(url);
+
+  if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
+    throw new Error('TLS requires a loopback INTERNAL_GRPC_URL');
+  }
 }
 
 export async function startProbeProxy(
   publicGrpcUrl: string,
   internalGrpcUrl: string,
   stats: AdapterStatsService,
+  tls?: TlsOptions,
 ): Promise<NetServer> {
   const maxConnections = parseProxyMaxConnections(
     process.env.PROXY_MAX_CONNECTIONS,
@@ -243,24 +265,18 @@ export async function startProbeProxy(
   );
   const publicEndpoint = parseTcpEndpoint(publicGrpcUrl);
   const internalEndpoint = parseTcpEndpoint(internalGrpcUrl);
-  let connections = 0;
+
+  if (tls) {
+    requireLoopbackUpstream(internalGrpcUrl);
+  }
+
   const sockets = new Set<Socket>();
   const track = (socket: Socket) => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
   };
 
-  const server = createServer({ allowHalfOpen: true }, (clientSocket) => {
-    track(clientSocket);
-
-    if (connections >= maxConnections) {
-      clientSocket.destroy();
-
-      return;
-    }
-
-    connections++;
-    clientSocket.once('close', () => connections--);
+  const handleConnection = (clientSocket: Socket) => {
     const upstreamSocket = new Socket({ allowHalfOpen: true });
     let routed = false;
     let loggedFirstChunk = false;
@@ -371,6 +387,15 @@ export async function startProbeProxy(
       logProbeSocketError('Probe proxy upstream error', error);
       destroyBoth();
     });
+  };
+  const server = tls
+    ? createTlsServer({ allowHalfOpen: true, ...tls }, handleConnection)
+    : createServer({ allowHalfOpen: true }, handleConnection);
+
+  server.maxConnections = maxConnections;
+  server.prependListener('connection', track);
+  server.on('tlsClientError', (_error: Error, socket: Socket) => {
+    socket.destroy();
   });
 
   const errorState: { failed: boolean; shutdown?: () => void } = {
