@@ -25,6 +25,8 @@ for (const backend of backends) {
   const result = spawnSync(
     process.execPath,
     [
+      // The MongoDB driver imports Node built-ins inside Jest's VM.
+      '--experimental-vm-modules',
       'node_modules/jest/bin/jest.js',
       '--config',
       './test/jest-e2e.json',

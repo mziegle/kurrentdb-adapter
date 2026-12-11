@@ -288,8 +288,8 @@ function resolveHelpCommand(positionals: string[]): CommandKey | undefined {
     return command;
   }
 
-  if (isCommandKey(group as CommandKey)) {
-    return group as CommandKey;
+  if (isCommandKey(group)) {
+    return group;
   }
 
   return undefined;

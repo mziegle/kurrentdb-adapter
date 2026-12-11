@@ -17,15 +17,12 @@ export function wrapClientTimeouts(client: KurrentDBClient): KurrentDBClient {
     client,
   ) as unknown as TombstoneStream;
 
-  client.appendToStream = ((...args: Parameters<AppendToStream>) =>
-    withTimeout(appendToStream(...args), 'appendToStream')) as AppendToStream;
-  client.deleteStream = ((...args: Parameters<DeleteStream>) =>
-    withTimeout(deleteStream(...args), 'deleteStream')) as DeleteStream;
-  client.tombstoneStream = ((...args: Parameters<TombstoneStream>) =>
-    withTimeout(
-      tombstoneStream(...args),
-      'tombstoneStream',
-    )) as TombstoneStream;
+  client.appendToStream = (...args: Parameters<AppendToStream>) =>
+    withTimeout(appendToStream(...args), 'appendToStream');
+  client.deleteStream = (...args: Parameters<DeleteStream>) =>
+    withTimeout(deleteStream(...args), 'deleteStream');
+  client.tombstoneStream = (...args: Parameters<TombstoneStream>) =>
+    withTimeout(tombstoneStream(...args), 'tombstoneStream');
 
   return client;
 }

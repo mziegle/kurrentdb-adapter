@@ -13,7 +13,7 @@ test('group append charges each shared view for its full backing', async () => {
     .spyOn(service['groupDispatcher']!, 'enqueue')
     .mockResolvedValue({
       kind: 'result',
-      value: {} as never,
+      value: {},
     });
   const backing = Buffer.allocUnsafeSlow(128 * 1024);
   const request = [
@@ -53,7 +53,7 @@ test('group append rejects a tiny view retaining an oversized backing allocation
   const dispatcher = service['groupDispatcher']!;
   const enqueue = jest.spyOn(dispatcher, 'enqueue').mockResolvedValue({
     kind: 'result',
-    value: {} as never,
+    value: {},
   });
   const request = [
     {

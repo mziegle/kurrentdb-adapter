@@ -1,6 +1,6 @@
 # Test-only MongoDB group transaction tracer
 
-Run `npx jest --config test/jest-e2e.json --runInBand mongodb-group-transaction.e2e-spec.ts` with Docker available. Testcontainers starts and removes a disposable single-member `mongo:7` replica set; no external MongoDB URI is used. The fixture requires the image to be available locally or pullable.
+Run `E2E_BACKEND=dev npm test -- mongodb-group-transaction.e2e-spec.ts` with Docker available. Testcontainers starts and removes a disposable single-member `mongo:7` replica set; no external MongoDB URI is used. The fixture requires the image to be available locally or pullable.
 
 The original fixed two-stream fixture reserves increasing positions in one transaction. Command monitoring checks the shared session/transaction and majority+journal commit. A duplicate-key error verifies whole-transaction rollback. A separate simplified tracer evaluates ANY, NO_STREAM, EXISTS and numeric revisions serially, including repeated streams; failed validation does not stage an event or consume a position. A two-client concurrent race checks one NO_STREAM winner, independent peer successes, unique ordered positions and contiguous positions within the winning group. The counter is touched transactionally before reading stream state; results are rebuilt inside the driver transaction callback and returned after commit. One run of this race does not prove every interleaving or general zero-increment locking semantics. The direct-driver fixtures are not the adapter protocol or production data model: in particular, unlike the production path they do not consume positions for rejected requests, support only one event per request, and intentionally test same-stream grouping although the design proposes excluding it. They do not test official-client behavior, multiple adapter instances, visibility during commit, retries under injected failures, unknown outcomes, cancellation, tombstones, overflow or failover. Validation failure isolation is not write-error isolation: a command error aborts the group. A single-member majority is not replication redundancy. This is not a benchmark or evidence of production parity or the throughput target.
 
@@ -10,7 +10,7 @@ The isolated group runner's cleanup-failure and invalid-limit regressions were o
 
 ## Test-only official-client RPC bridge
 
-Run `npx jest --config test/jest-e2e.json --runInBand test/mongodb/mongodb-group-rpc.e2e-spec.ts`. This fixture intercepts eligible single-event ANY appends only; it is not production wiring. Two official-client appends can share one majority+journal transaction, and a tombstoned member is rejected independently of a healthy member.
+Run `E2E_BACKEND=dev npm test -- test/mongodb/mongodb-group-rpc.e2e-spec.ts`. This fixture intercepts eligible single-event ANY appends only; it is not production wiring. Two official-client appends can share one majority+journal transaction, and a tombstoned member is rejected independently of a healthy member.
 
 The lost-ack injection commits successfully and then throws. Both dispatcher outcomes are `unknown`, the official-client requests reject with `UnknownError`, and both events are readable; the test verifies no retry of the uncertain writes. This is a bounded injected acknowledgement loss, not proof for every transport failure.
 

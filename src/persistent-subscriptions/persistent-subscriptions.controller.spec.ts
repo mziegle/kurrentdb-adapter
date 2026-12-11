@@ -23,11 +23,12 @@ describe('persistent subscription stubs', () => {
   ] as const)('rejects MongoDB %s with UNIMPLEMENTED', (method) => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     const controller = new PersistentSubscriptionsController();
+    const invoke = controller[method].bind(controller) as (
+      request: object,
+    ) => unknown;
 
     try {
-      Reflect.apply(controller[method], controller, [
-        method === 'read' ? EMPTY : {},
-      ]);
+      invoke(method === 'read' ? EMPTY : {});
       throw new Error('expected RpcException');
     } catch (error) {
       expect(error).toBeInstanceOf(RpcException);
@@ -46,11 +47,10 @@ describe('persistent subscription stubs', () => {
   ] as const)('preserves PostgreSQL %s stub', (method) => {
     process.env.EVENT_STORE_BACKEND = 'postgres';
     const controller = new PersistentSubscriptionsController();
+    const invoke = controller[method].bind(controller) as (
+      request: object,
+    ) => unknown;
 
-    expect(() =>
-      Reflect.apply(controller[method], controller, [
-        method === 'read' ? EMPTY : {},
-      ]),
-    ).not.toThrow();
+    expect(() => invoke(method === 'read' ? EMPTY : {})).not.toThrow();
   });
 });

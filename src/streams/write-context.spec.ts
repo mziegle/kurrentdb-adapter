@@ -206,16 +206,12 @@ describe('write context from gRPC streams', () => {
       const call = new Call();
 
       call.deadline = Date.now() + 30000;
-      const invoke = controller[method] as unknown as (
+      const invoke = controller[method].bind(controller) as unknown as (
         request: unknown,
         metadata: Metadata,
         call: Call,
       ) => Promise<unknown>;
-      const result = Reflect.apply(invoke, controller, [
-        {},
-        call.metadata,
-        call,
-      ]);
+      const result = invoke({}, call.metadata, call);
 
       await expect(result).rejects.toThrow();
       expect(call.listenerCount('cancelled')).toBe(0);
@@ -237,16 +233,12 @@ describe('write context from gRPC streams', () => {
       const call = new Call();
 
       call.deadline = Date.now() + 30000;
-      const invoke = controller[method] as unknown as (
+      const invoke = controller[method].bind(controller) as unknown as (
         request: unknown,
         metadata: Metadata,
         call: Call,
       ) => Promise<unknown>;
-      const result = Reflect.apply(invoke, controller, [
-        {},
-        call.metadata,
-        call,
-      ]);
+      const result = invoke({}, call.metadata, call);
       const context = write.mock.calls[0][1] as {
         signal: AbortSignal;
         deadline: number;

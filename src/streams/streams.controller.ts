@@ -17,11 +17,13 @@ import {
   TombstoneResp,
 } from '../interfaces/streams';
 import { Observable } from 'rxjs';
+import { once } from 'node:events';
 import {
   EVENT_STORE_BACKEND,
   EventStoreBackend,
 } from '../event-store/event-store-backend';
 import {
+  GrpcStatusError,
   InvalidArgumentServiceError,
   StreamDeletedServiceError,
 } from '../event-store/event-store.errors';
@@ -76,10 +78,12 @@ export class StreamsController {
     const operation = this.stats.startOperation('read');
 
     return new Observable<ReadResp>((subscriber) => {
+      const readLifetime = new AbortController();
       let cancelled = false;
       let completed = false;
       const cancelHandler = () => {
         cancelled = true;
+        readLifetime.abort();
       };
 
       call?.on('cancelled', cancelHandler);
@@ -96,6 +100,10 @@ export class StreamsController {
               }
 
               subscriber.next(response);
+
+              if (call?.writableNeedDrain) {
+                await once(call, 'drain', { signal: readLifetime.signal });
+              }
             }
 
             if (!cancelled) {
@@ -120,7 +128,15 @@ export class StreamsController {
           );
 
           for (const response of responses) {
+            if (cancelled) {
+              return;
+            }
+
             subscriber.next(response);
+
+            if (call?.writableNeedDrain) {
+              await once(call, 'drain', { signal: readLifetime.signal });
+            }
           }
 
           operation.succeeded();
@@ -130,7 +146,7 @@ export class StreamsController {
           operation.failed();
 
           if (!cancelled) {
-            subscriber.error(new RpcException(this.mapServiceError(error)));
+            subscriber.error(this.createRpcException(error));
           }
         }
       })();
@@ -140,7 +156,7 @@ export class StreamsController {
           operation.failed();
         }
 
-        cancelled = true;
+        cancelHandler();
         call?.off('cancelled', cancelHandler);
       };
     });
@@ -313,7 +329,7 @@ export class StreamsController {
         return response;
       } catch (error: unknown) {
         operation.failed();
-        throw new RpcException(this.mapServiceError(error));
+        throw this.createRpcException(error);
       } finally {
         writeContext?.dispose();
       }
@@ -348,7 +364,7 @@ export class StreamsController {
         return response;
       } catch (error: unknown) {
         operation.failed();
-        throw new RpcException(this.mapServiceError(error));
+        throw this.createRpcException(error);
       } finally {
         writeContext?.dispose();
       }
@@ -597,6 +613,18 @@ export class StreamsController {
     );
   }
 
+  private createRpcException(error: unknown): RpcException {
+    const mapped = this.mapServiceError(error);
+
+    if (mapped instanceof GrpcStatusError) {
+      const { code, message, details, metadata } = mapped;
+
+      return new RpcException({ code, message, details, metadata });
+    }
+
+    return new RpcException(mapped);
+  }
+
   private mapServiceError(error: unknown): Error {
     if (error instanceof StreamDeletedServiceError) {
       const metadata = new Metadata();
@@ -604,23 +632,16 @@ export class StreamsController {
       metadata.set('exception', 'stream-deleted');
       metadata.set('stream-name', error.streamName);
 
-      return Object.assign(
-        new Error(`Stream "${error.streamName}" is deleted.`),
-        {
-          name: 'StreamDeletedError',
-          code: status.UNKNOWN,
-          details: 'Stream deleted.',
-          metadata,
-        },
+      return new GrpcStatusError(
+        `Stream "${error.streamName}" is deleted.`,
+        status.UNKNOWN,
+        'Stream deleted.',
+        metadata,
       );
     }
 
     if (error instanceof InvalidArgumentServiceError) {
-      return Object.assign(new Error(error.message), {
-        name: 'InvalidArgumentError',
-        code: status.INVALID_ARGUMENT,
-        details: error.message,
-      });
+      return new GrpcStatusError(error.message, status.INVALID_ARGUMENT);
     }
 
     return error as Error;

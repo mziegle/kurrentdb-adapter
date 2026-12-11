@@ -105,7 +105,7 @@ export class KurrentBackendClient implements BackendClient {
     const results: EventData[] = [];
 
     for await (const resolved of events) {
-      const mapped = mapResolvedEvent(resolved as never);
+      const mapped = mapResolvedEvent(resolved);
 
       if (mapped) {
         results.push(mapped);
@@ -145,7 +145,7 @@ export class KurrentBackendClient implements BackendClient {
     });
 
     for await (const resolved of subscription) {
-      const mapped = mapResolvedEvent(resolved as never);
+      const mapped = mapResolvedEvent(resolved);
 
       if (mapped) {
         yield mapped;

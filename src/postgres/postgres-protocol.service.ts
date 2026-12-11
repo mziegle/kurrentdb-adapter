@@ -17,6 +17,7 @@ import {
 import { Code } from '../interfaces/code';
 import { Any } from '../interfaces/google/protobuf/any';
 import { createInfoResponseBody } from '../stub-utils';
+import { GrpcStatusError } from '../event-store/event-store.errors';
 import { PersistedEventRow } from './postgres.types';
 import {
   isBackwardsRead,
@@ -123,12 +124,6 @@ export class PostgresProtocolService {
     expectedRevision: number | undefined,
     currentRevision: number | null,
   ): Error {
-    const error = new Error('Wrong expected version.') as Error & {
-      code?: number;
-      details?: string;
-      metadata?: Metadata;
-      name?: string;
-    };
     const metadata = new Metadata();
 
     metadata.set('exception', 'wrong-expected-version');
@@ -142,12 +137,12 @@ export class PostgresProtocolService {
       metadata.set('actual-version', currentRevision.toString());
     }
 
-    error.name = 'WrongExpectedVersionError';
-    error.code = status.UNKNOWN;
-    error.details = 'Wrong expected version.';
-    error.metadata = metadata;
-
-    return error;
+    return new GrpcStatusError(
+      'Wrong expected version.',
+      status.UNKNOWN,
+      'Wrong expected version.',
+      metadata,
+    );
   }
 
   createBatchAppendWrongExpectedVersionStatus(

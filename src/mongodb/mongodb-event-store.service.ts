@@ -1,6 +1,9 @@
 import { status } from '@grpc/grpc-js';
 import { Binary, ClientSession, Db, Document, FindCursor } from 'mongodb';
-import { StreamDeletedServiceError } from '../event-store/event-store.errors';
+import {
+  GrpcStatusError,
+  StreamDeletedServiceError,
+} from '../event-store/event-store.errors';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -57,11 +60,9 @@ function safeInteger(value: unknown): number {
   const result = Number(value);
 
   if (!Number.isSafeInteger(result)) {
-    throw Object.assign(
-      new Error('MongoDB positions and revisions must be safe integers.'),
-      {
-        code: status.OUT_OF_RANGE,
-      },
+    throw new GrpcStatusError(
+      'MongoDB positions and revisions must be safe integers.',
+      status.OUT_OF_RANGE,
     );
   }
 
@@ -73,9 +74,9 @@ function toNumber(value: Parameters<typeof toProtocolNumber>[0]): number {
 }
 
 function unsupported(operation: string): never {
-  throw Object.assign(
-    new Error(`MongoDB backend does not support ${operation}.`),
-    { code: status.UNIMPLEMENTED },
+  throw new GrpcStatusError(
+    `MongoDB backend does not support ${operation}.`,
+    status.UNIMPLEMENTED,
   );
 }
 

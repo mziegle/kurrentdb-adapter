@@ -30,7 +30,7 @@ test('diagnostic failure cannot change an unconfirmed write outcome', async () =
           streamIdentifier: { streamName: Buffer.from('s') },
           any: {},
         },
-      } as DeleteReq),
+      }),
     ).rejects.toMatchObject({ code: 'unknown' });
   } finally {
     diagnostic.mockRestore();
@@ -344,7 +344,7 @@ test('unconfirmed cleanup never permits a late client close', async () => {
           streamIdentifier: { streamName: Buffer.from('s') },
           any: {},
         },
-      } as DeleteReq),
+      }),
     ).rejects.toMatchObject({ code: 'unknown' });
     const shutdown = service.onModuleDestroy();
 
@@ -387,7 +387,7 @@ test('late confirmed cleanup closes the Mongo client exactly once', async () => 
   try {
     const write = service.delete({
       options: { streamIdentifier: { streamName: Buffer.from('s') }, any: {} },
-    } as DeleteReq);
+    });
 
     await cleaning;
     const shutdown = service.onModuleDestroy();

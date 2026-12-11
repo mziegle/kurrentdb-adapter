@@ -36,7 +36,7 @@ checks ordered positions, per-stream results, tombstones, queued abort signals,
 and draining shutdown. Run with:
 
 ```sh
-npx jest --config test/jest-e2e.json --runInBand mongodb-group-dispatcher.e2e-spec.ts
+E2E_BACKEND=dev npm test -- mongodb-group-dispatcher.e2e-spec.ts
 ```
 
 The harness submits concurrent calls directly, not gRPC or the Kurrent client;
@@ -143,7 +143,7 @@ path when opted in; process-local admission does not fence other processes.
 The Mongo integration uses a disposable single-node replica set; mocked failure
 and hung-cleanup tests do not establish driver/server cleanup acknowledgement,
 failover behavior, cross-process safety, or production readiness. Run it with
-`npx jest --config test/jest-e2e.json --runInBand mongodb-cooperative-integration.e2e-spec.ts`.
+`E2E_BACKEND=dev npm test -- mongodb-cooperative-integration.e2e-spec.ts`.
 
 ## Limited performance observation
 
@@ -226,4 +226,4 @@ unresolved server commit. It demonstrates why unknown does not mean aborted:
 reconcile IDs before taking action, and do not blindly retry. In-flight commit
 failures and other failure timings remain unproven.
 
-Run with `npx jest --config test/jest-e2e.json --runInBand mongodb-failover.e2e-spec.ts`.
+Run with `E2E_BACKEND=dev npm test -- mongodb-failover.e2e-spec.ts`.

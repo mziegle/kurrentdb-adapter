@@ -187,7 +187,7 @@ describe('MongoDB backend through the official client', () => {
   it('isolates a thrown stream-deleted error from another pending batch append', async () => {
     const original: EventStoreBackend['batchAppend'] = (...args) =>
       MongoEventStoreService.prototype.batchAppend.apply(
-        backend as MongoEventStoreService,
+        backend,
         args,
       ) as ReturnType<EventStoreBackend['batchAppend']>;
     let release!: () => void;

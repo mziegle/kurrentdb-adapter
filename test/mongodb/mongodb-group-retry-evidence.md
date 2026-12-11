@@ -1,6 +1,6 @@
 # Mongo group retry validation
 
-Run `npx jest --config test/jest-e2e.json --runInBand test/mongodb/mongodb-group-runner.e2e-spec.ts` with Docker. The fixture starts a disposable MongoDB 7 single-node replica set with test commands enabled; never enable failpoints on a production server.
+Run `E2E_BACKEND=dev npm test -- test/mongodb/mongodb-group-runner.e2e-spec.ts` with Docker. The fixture starts a disposable MongoDB 7 single-node replica set with test commands enabled; never enable failpoints on a production server.
 
 The real-server transient-insert failpoint tests now assert no work replay even when `maxAttempts` is greater than one, including when ordinary abort cleanup can succeed. The runner currently does not support same-session work retry because it cannot establish trustworthy abort acknowledgement.
 
