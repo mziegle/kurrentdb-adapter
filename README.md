@@ -4,6 +4,8 @@
 
 It is intended for users who want to point the official KurrentDB client at this service and work with a compatible subset of stream operations without running a full KurrentDB node.
 
+Read the [arc42 architecture overview](doc/architecture.md) for the request flow, MongoDB global ordering, and design trade-offs.
+
 Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What It Supports
