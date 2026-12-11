@@ -7,6 +7,7 @@ on:
       - '.npmrc'
       - 'package*.json'
       - 'tsconfig.json'
+      - 'stryker.config.json'
       - 'scripts/mutation-reporter.cjs'
       - 'scripts/run-mutation-tests.mjs'
       - 'generated/**'
@@ -43,9 +44,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Run StrykerJS unit mutations
+        run: npm run test:mutation
       - name: Pull database test images
         run: |
           docker pull mongo:7
           docker pull postgres:16-alpine
       - name: Run targeted mutation tests
-        run: npm run test:mutation
+        run: npm run test:mutation:targeted

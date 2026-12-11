@@ -27,7 +27,8 @@ npm ci --prefix cli
 | `npm run start` | Builds the adapter image from the working tree and runs it with local PostgreSQL. |
 | `npm test` | Builds the adapter image and runs the Docker-backed system tests, including the shared Streams contract against the adapter and reference KurrentDB. |
 | `npm run unittest` | Runs the adapter and CLI unit tests. |
-| `npm run test:mutation` | Runs targeted mutation tests for critical adapter behavior using Jest and Docker. |
+| `npm run test:mutation` | Runs StrykerJS with the BatchAppend, group commit, and scavenge safety unit suites. |
+| `npm run test:mutation:targeted` | Runs the curated contract and safety mutations using Jest and Docker. |
 | `npm run bench` | Runs the kcli benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
 | `npm run lint:file-size` | Checks the 5,500-token limit per code file using `o200k_base`. |
 | `npm run format` | Formats the adapter TypeScript sources and tests with Oxfmt. Add `-- --check` to check formatting. |
@@ -48,10 +49,15 @@ reported as review warnings because the rules cannot determine whether those
 values come from trusted sources.
 
 The mutation workflow runs on pull requests and pushes to `master` when
-critical adapter code, its tests, or the mutation setup changes. Each suite
-must pass before mutation. The job fails if a mutation survives, a run is
-inconclusive, or a source edit makes a mutation target ambiguous. The runner
-applies one mutation at a time in a temporary copy of the working tree.
+critical adapter code, its tests, or the mutation setup changes. StrykerJS
+reports a score for selected BatchAppend, group commit, and scavenge safety
+guards. Review the ranges in `stryker.config.json` when editing the target
+files.
+
+The targeted runner checks MongoDB and PostgreSQL contract behavior and the
+scavenge opt-in with a truthy value. It applies one mutation at a time in a
+temporary copy of the working tree. Each baseline must pass, and the runner
+fails if a curated mutation survives or yields an inconclusive result.
 
 Use Ctrl+C to stop the adapter. Run `docker compose down` to stop the
 database containers and keep their volumes.

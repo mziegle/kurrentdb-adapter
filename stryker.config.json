@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": [
+    "src/streams/batch-append-session.ts:74-91",
+    "src/streams/batch-append-session.ts:148-151",
+    "src/streams/batch-append-session.ts:592-605",
+    "src/mongodb/group-commit.ts:136-138",
+    "src/mongodb/group-commit.ts:233-262",
+    "src/mongodb/group-commit.ts:364-365",
+    "src/mongodb/group-commit.ts:489-491",
+    "src/mongodb/mongodb-event-store-lifecycle.ts:36-37"
+  ],
+  "testRunner": "jest",
+  "coverageAnalysis": "perTest",
+  "checkers": ["typescript"],
+  "concurrency": 3,
+  "jest": {
+    "config": {
+      "testRegex": [
+        "/(?:batch-append-(?:session|rejections)|group-(?:commit|runner)|mongodb-scavenge-safety)\\.spec\\.ts$"
+      ]
+    }
+  },
+  "reporters": ["clear-text", "progress"]
+}

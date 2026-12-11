@@ -12,7 +12,8 @@
     "dev": "docker compose up -d --wait && nest start --watch",
     "start": "docker compose up -d --build --wait adapter",
     "test": "node scripts/run-e2e.js",
-    "test:mutation": "node scripts/run-mutation-tests.mjs",
+    "test:mutation": "stryker run",
+    "test:mutation:targeted": "node scripts/run-mutation-tests.mjs",
     "unittest": "npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
     "audit": "node scripts/audit.js",
@@ -41,6 +42,9 @@
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.2.12",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/jest-runner": "10.1.1",
+    "@stryker-mutator/typescript-checker": "10.1.1",
     "@stylistic/eslint-plugin": "6.1.0",
     "@testcontainers/postgresql": "^11.13.0",
     "@types/express": "^5.0.0",
@@ -83,6 +87,12 @@
     "testEnvironment": "node"
   },
   "overrides": {
+    "@stryker-mutator/core": {
+      "minimatch": "11.0.12"
+    },
+    "typed-rest-client": {
+      "qs": "6.17.2"
+    },
     "@kurrent/kurrentdb-client": {
       "uuid": "^11.1.1"
     }

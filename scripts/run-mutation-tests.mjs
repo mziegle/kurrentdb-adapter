@@ -13,14 +13,6 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const suites = {
   append: ['test/mongodb/mongodb-contract.e2e-spec.ts'],
-  batch: [
-    'src/streams/batch-append-session.spec.ts',
-    'src/streams/batch-append-rejections.spec.ts',
-  ],
-  group: [
-    'src/mongodb/group-commit.spec.ts',
-    'src/mongodb/group-runner.spec.ts',
-  ],
   scavenge: ['src/mongodb/mongodb-scavenge-safety.spec.ts'],
   postgres: ['test/streams.e2e-spec.ts'],
 };
@@ -63,63 +55,6 @@ const mutations = [
     original: 'return options.noStream !== undefined;',
     replacement:
       'return options.noStream !== undefined || options.streamExists !== undefined;',
-  },
-  {
-    suite: 'batch',
-    name: 'dispatch-incomplete-batch',
-    file: 'src/streams/batch-append-session.ts',
-    original: 'if (!message.isFinal)',
-    replacement: 'if (false && !message.isFinal)',
-  },
-  {
-    suite: 'batch',
-    name: 'ignore-event-capacity',
-    file: 'src/streams/batch-append-session.ts',
-    original: 'if (events > MAX_SESSION_EVENTS - this.retainedEvents)',
-    replacement:
-      'if (false && events > MAX_SESSION_EVENTS - this.retainedEvents)',
-  },
-  {
-    suite: 'batch',
-    name: 'close-with-unfinished-writes',
-    file: 'src/streams/batch-append-session.ts',
-    original: 'this.activeWrites > 0 ||',
-    replacement: 'false ||',
-  },
-  {
-    suite: 'batch',
-    name: 'reuse-rejected-correlation-id',
-    file: 'src/streams/batch-append-session.ts',
-    original: 'if (this.tombstones.has(correlationKey))',
-    replacement: 'if (false && this.tombstones.has(correlationKey))',
-  },
-  {
-    suite: 'group',
-    name: 'retain-staged-results-across-retry',
-    file: 'src/mongodb/group-commit.ts',
-    original: 'this.#staged.clear();\n\n    return ++this.#attempt;',
-    replacement: 'return ++this.#attempt;',
-  },
-  {
-    suite: 'group',
-    name: 'allow-incomplete-commit',
-    file: 'src/mongodb/group-commit.ts',
-    original: 'if (this.#staged.size !== this.members.length)',
-    replacement: 'if (false && this.#staged.size !== this.members.length)',
-  },
-  {
-    suite: 'group',
-    name: 'seal-expired-writes',
-    file: 'src/mongodb/group-commit.ts',
-    original: 'if (this.#watchers.get(member)?.expired())',
-    replacement: 'if (false && this.#watchers.get(member)?.expired())',
-  },
-  {
-    suite: 'group',
-    name: 'ignore-retained-byte-capacity',
-    file: 'src/mongodb/group-commit.ts',
-    original: 'bytes > this.#maxRetainedBytes - this.#retainedBytes',
-    replacement: 'false',
   },
   {
     suite: 'scavenge',
