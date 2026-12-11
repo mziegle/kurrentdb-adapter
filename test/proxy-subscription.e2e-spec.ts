@@ -9,7 +9,14 @@ import { join } from 'node:path';
 import { INestMicroservice } from '@nestjs/common';
 import { Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
-import { END, KurrentDBClient, jsonEvent } from '@kurrent/kurrentdb-client';
+import {
+  AllStreamResolvedEvent,
+  END,
+  START,
+  KurrentDBClient,
+  jsonEvent,
+  streamNameFilter,
+} from '@kurrent/kurrentdb-client';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { AppModule } from '../src/app.module';
 import { shutdownProbeProxy, startProbeProxy } from '../src/main';
@@ -58,28 +65,7 @@ describe('official live subscription through the limited probe proxy', () => {
   let client: KurrentDBClient;
   const sockets = new Set<Socket>();
 
-  beforeAll(async () => {
-    mongo = await new GenericContainer('mongo:7')
-      .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
-      .withExposedPorts(27017)
-      .withWaitStrategy(Wait.forLogMessage('Waiting for connections'))
-      .start();
-    const init = await mongo.exec([
-      'mongosh',
-      '--quiet',
-      '--eval',
-      "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
-    ]);
-
-    if (init.exitCode !== 0) {
-      throw new Error(init.output);
-    }
-
-    process.env.EVENT_STORE_BACKEND = 'mongodb';
-    process.env.MONGODB_URI = `mongodb://${mongo.getHost()}:${mongo.getMappedPort(27017)}/?directConnection=true`;
-    process.env.MONGODB_DATABASE = 'proxy_subscription';
-    process.env.PROXY_MAX_CONNECTIONS = '8';
-    process.env.PROXY_PREFACE_TIMEOUT_MS = '250';
+  async function startApp() {
     const fixture = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -102,10 +88,13 @@ describe('official live subscription through the limited probe proxy', () => {
       },
     });
     await app.listen();
+  }
+
+  async function startPlaintextProxy() {
     proxy = await startProbeProxy(
       '127.0.0.1:0',
       `127.0.0.1:${internalPort}`,
-      fixture.get(AdapterStatsService),
+      app.get(AdapterStatsService),
     );
     proxy.on('connection', (socket) => {
       sockets.add(socket);
@@ -114,6 +103,32 @@ describe('official live subscription through the limited probe proxy', () => {
     const port = (proxy.address() as AddressInfo).port;
 
     client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${port}?tls=false`;
+  }
+
+  beforeAll(async () => {
+    mongo = await new GenericContainer('mongo:7')
+      .withCommand(['mongod', '--replSet', 'rs0', '--bind_ip_all'])
+      .withExposedPorts(27017)
+      .withWaitStrategy(Wait.forLogMessage('Waiting for connections'))
+      .start();
+    const init = await mongo.exec([
+      'mongosh',
+      '--quiet',
+      '--eval',
+      "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}); while (!db.hello().isWritablePrimary) sleep(200)",
+    ]);
+
+    if (init.exitCode !== 0) {
+      throw new Error(init.output);
+    }
+
+    process.env.EVENT_STORE_BACKEND = 'mongodb';
+    process.env.MONGODB_URI = `mongodb://${mongo.getHost()}:${mongo.getMappedPort(27017)}/?directConnection=true`;
+    process.env.MONGODB_DATABASE = 'proxy_subscription';
+    process.env.PROXY_MAX_CONNECTIONS = '8';
+    process.env.PROXY_PREFACE_TIMEOUT_MS = '250';
+    await startApp();
+    await startPlaintextProxy();
   });
 
   afterAll(async () => {
@@ -139,7 +154,7 @@ describe('official live subscription through the limited probe proxy', () => {
     }
   });
 
-  it('serves verified TLS gRPC and HTTPS probes and closes pending handshakes', async () => {
+  it('resumes $all after an adapter restart over verified TLS and closes pending handshakes', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'adapter-tls-'));
     const certFile = join(directory, 'cert.pem');
     const keyFile = join(directory, 'key.pem');
@@ -246,25 +261,130 @@ describe('official live subscription through the limited probe proxy', () => {
 
       expect(received).toEqual([event.id]);
 
-      const health = new Promise<number | undefined>((resolve, reject) => {
-        httpsGet(
-          {
-            hostname: 'localhost',
-            port,
-            path: '/health/live',
-            ca,
-            agent: false,
-          },
-          (response) => {
-            response.resume();
-            resolve(response.statusCode);
-          },
-        ).once('error', reject);
-      });
+      const health = () =>
+        new Promise<number | undefined>((resolve, reject) => {
+          httpsGet(
+            {
+              hostname: 'localhost',
+              port,
+              path: '/health/live',
+              ca,
+              agent: false,
+            },
+            (response) => {
+              response.resume();
+              resolve(response.statusCode);
+            },
+          ).once('error', reject);
+        });
 
-      await expect(bounded(health, 3000, 'HTTPS health probe')).resolves.toBe(
+      await expect(bounded(health(), 3000, 'HTTPS health probe')).resolves.toBe(
         204,
       );
+
+      const filter = streamNameFilter({ prefixes: ['proxy-tls'] });
+      const initial = secureClient.subscribeToAll({
+        fromPosition: START,
+        filter,
+      });
+      const initialIterator = initial[Symbol.asyncIterator]() as AsyncIterator<
+        AllStreamResolvedEvent,
+        void
+      >;
+      const checkpoint = await (async () => {
+        try {
+          const first = await bounded(
+            initialIterator.next(),
+            5000,
+            'initial TLS subscription',
+          );
+
+          expect(first.value?.event?.id).toBe(event.id);
+          const position = first.value?.event?.position;
+
+          if (!position) {
+            throw new Error('Initial TLS event is missing its checkpoint');
+          }
+
+          return position;
+        } finally {
+          await initial.unsubscribe();
+        }
+      })();
+
+      await secureClient.dispose();
+      secureClient = undefined;
+      await shutdownProbeProxy(secureProxy, 50);
+      await client.dispose();
+      await shutdownProbeProxy(proxy, 50);
+      await app.close();
+      await startApp();
+      await startPlaintextProxy();
+
+      secureProxy = await startProbeProxy(
+        `127.0.0.1:${port}`,
+        `127.0.0.1:${internalPort}`,
+        app.get(AdapterStatsService),
+        tls,
+      );
+      secureClient = KurrentDBClient.connectionString(
+        `kurrentdb://localhost:${port}?tls=true&tlsCaFile=${caFile}`,
+      );
+      await expect(
+        bounded(health(), 3000, 'HTTPS health probe after restart'),
+      ).resolves.toBe(204);
+
+      const backlog = jsonEvent({ type: 'tls-backlog', data: {} });
+      const live = jsonEvent({ type: 'tls-live', data: {} });
+
+      await secureClient.appendToStream('proxy-tls', backlog, {
+        deadline: 3000,
+      });
+      const resumed = secureClient.subscribeToAll({
+        fromPosition: checkpoint,
+        filter,
+      });
+
+      try {
+        const iterator = resumed[Symbol.asyncIterator]() as AsyncIterator<
+          AllStreamResolvedEvent,
+          void
+        >;
+        const first = await bounded(
+          iterator.next(),
+          5000,
+          'resumed TLS backlog',
+        );
+
+        expect(first.value?.event?.id).toBe(backlog.id);
+        await secureClient.appendToStream('proxy-tls', live, {
+          deadline: 3000,
+        });
+        const second = await bounded(
+          iterator.next(),
+          5000,
+          'resumed TLS live event',
+        );
+
+        expect(second.value?.event?.id).toBe(live.id);
+      } finally {
+        await resumed.unsubscribe();
+      }
+
+      const persisted: string[] = [];
+
+      for await (const { event: stored } of secureClient.readStream(
+        'proxy-tls',
+        {
+          deadline: 3000,
+        },
+      )) {
+        if (stored) {
+          persisted.push(stored.id);
+        }
+      }
+
+      expect(persisted).toEqual([event.id, backlog.id, live.id]);
 
       const untrusted = tlsConnect({ host: 'localhost', port });
 
