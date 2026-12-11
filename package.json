@@ -12,6 +12,7 @@
     "dev": "docker compose up -d --wait && nest start --watch",
     "start": "docker compose up -d --build --wait adapter",
     "test": "node scripts/run-e2e.js",
+    "test:mutation": "node scripts/run-mutation-tests.mjs",
     "unittest": "npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
     "audit": "node scripts/audit.js",

@@ -227,6 +227,31 @@ describe('isolated group queue', () => {
     expect(queue.enqueue('replacement', 1, 2)).toBeDefined();
   });
 
+  it('rejects commit until every batch member has a staged result', () => {
+    const queue = new GroupQueue<string, string>({
+      maxRequests: 2,
+      maxEvents: 2,
+      maxBytes: 2,
+    });
+    const first = queue.enqueue('first', 1, 1)!;
+    const second = queue.enqueue('second', 1, 1)!;
+    const batch = queue.seal(2);
+    const attempt = batch.beginAttempt();
+
+    batch.stage(attempt, first, 'first result');
+    expect(() => batch.commit(attempt)).toThrow('incomplete attempt');
+    expect(first.state).toBe('sealed');
+    expect(second.state).toBe('sealed');
+
+    batch.stage(attempt, second, 'second result');
+    batch.commit(attempt);
+    expect(first.outcome).toEqual({ kind: 'committed', value: 'first result' });
+    expect(second.outcome).toEqual({
+      kind: 'committed',
+      value: 'second result',
+    });
+  });
+
   it('counts queued and sealed bytes until the active group settles', () => {
     const limits = {
       maxRequests: 3,

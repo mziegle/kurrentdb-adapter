@@ -1,0 +1,51 @@
+name: Critical mutation tests
+
+on:
+  pull_request:
+    paths: &mutation_paths
+      - '.github/workflows/mutation.yml'
+      - '.npmrc'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'scripts/mutation-reporter.cjs'
+      - 'scripts/run-mutation-tests.mjs'
+      - 'generated/**'
+      - 'proto/**'
+      - 'src/app.module.ts'
+      - 'src/event-store/**'
+      - 'src/grpc-receive-limit.ts'
+      - 'src/interfaces/**'
+      - 'src/mongodb/**'
+      - 'src/postgres/**'
+      - 'src/shared/**'
+      - 'src/streams/**'
+      - 'test/contracts/**'
+      - 'test/util/**'
+      - 'test/jest-e2e.json'
+      - 'test/streams.e2e-spec.ts'
+      - 'test/mongodb/mongodb-backend.ts'
+      - 'test/mongodb/mongodb-contract.e2e-spec.ts'
+  push:
+    branches: [master]
+    paths: *mutation_paths
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Pull database test images
+        run: |
+          docker pull mongo:7
+          docker pull postgres:16-alpine
+      - name: Run targeted mutation tests
+        run: npm run test:mutation
