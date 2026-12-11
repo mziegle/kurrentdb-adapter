@@ -587,6 +587,7 @@ export async function runBenchmarkReport(
   const outputDir = resolve(process.cwd(), outputPath);
   const scenarios = createScenarios(mode);
 
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The local caller selects the report directory.
   await mkdir(outputDir, { recursive: true });
 
   const results: ScenarioResult[] = [];
@@ -622,7 +623,9 @@ export async function runBenchmarkReport(
   const jsonPath = resolve(outputDir, `benchmark-report-${timestamp}.json`);
   const htmlPath = resolve(outputDir, `benchmark-report-${timestamp}.html`);
 
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The report filename is generated under the caller's output directory.
   await writeFile(jsonPath, JSON.stringify(report, null, 2), 'utf8');
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The report filename is generated under the caller's output directory.
   await writeFile(htmlPath, createHtmlReport(report), 'utf8');
 
   console.log('\nBenchmark completed.');

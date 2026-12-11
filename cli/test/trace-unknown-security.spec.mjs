@@ -23,9 +23,11 @@ test('unknown wire payload is not printed', async () => {
     await once(client, 'connect');
     client.end(secret);
     await once(client, 'close');
-    assert.match(logs.join('\n'), /unknown/);
-    assert.doesNotMatch(logs.join('\n'), new RegExp(secret));
-    assert.doesNotMatch(logs.join('\n'), new RegExp(Buffer.from(secret).toString('hex')));
+    const output = logs.join('\n');
+
+    assert.match(output, /unknown/);
+    assert.equal(output.includes(secret), false, 'trace logged the plaintext secret');
+    assert.equal(output.includes(Buffer.from(secret).toString('hex')), false, 'trace logged the hex secret');
   } finally {
     await tracer.close();
     await new Promise((resolve) => upstream.close(resolve));

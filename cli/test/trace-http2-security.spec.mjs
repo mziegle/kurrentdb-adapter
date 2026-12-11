@@ -33,8 +33,8 @@ test('HTTP/2 data and header bytes are not printed', async () => {
     const output = logs.join('\n');
 
     assert.match(output, /HTTP\/2/);
-    assert.doesNotMatch(output, new RegExp(secret));
-    assert.doesNotMatch(output, new RegExp(Buffer.from(secret).toString('hex')));
+    assert.equal(output.includes(secret), false, 'trace logged the plaintext secret');
+    assert.equal(output.includes(Buffer.from(secret).toString('hex')), false, 'trace logged the hex secret');
   } finally {
     await tracer.close();
     await new Promise((resolve) => upstream.close(resolve));

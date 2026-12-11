@@ -321,6 +321,7 @@ async function parseJsonInput(
   if (value === '-') {
     content = await readStdin();
   } else if (value.startsWith('@')) {
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The local caller explicitly supplies the file through @file.
     content = await readFile(value.slice(1), 'utf8');
   }
 
@@ -347,6 +348,7 @@ async function readCliVersion(): Promise<string> {
   for (const candidate of getPackageJsonCandidates()) {
     try {
       await access(candidate);
+      // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Candidates are fixed package.json paths relative to this CLI module.
       const content = await readFile(candidate, 'utf8');
       const parsed = JSON.parse(content) as { version?: string };
 

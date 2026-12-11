@@ -27,10 +27,17 @@ test('benchmark reports and progress do not expose connection credentials or que
     const { runBenchmarkReport } = await import('../dist/application/benchmark-report.js?credential-test');
 
     await runBenchmarkReport(dir, 'fast');
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- List the reports in this test's temporary directory.
     const files = await readdir(dir);
 
     assert.equal(files.length, 2);
-    const content = output.join('\n') + (await Promise.all(files.map((file) => readFile(join(dir, file), 'utf8')))).join('\n');
+    const reports = await Promise.all(
+      files.map((file) =>
+        // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Read reports produced in this test's temporary directory.
+        readFile(join(dir, file), 'utf8'),
+      ),
+    );
+    const content = output.join('\n') + reports.join('\n');
 
     for (const secret of ['alice', 'password123', 'querysecret', 'bob', 'password456', 'anothersecret']) {
       assert.equal(content.includes(secret), false, `leaked ${secret}`);

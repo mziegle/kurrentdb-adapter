@@ -54,6 +54,7 @@ test('reads append payloads from files before backend calls', async () => {
   const tempDir = await mkdtemp(join(tmpdir(), 'kcli-'));
   const eventPath = join(tempDir, 'event.json');
 
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Write the payload fixture under the test's temporary directory.
   await writeFile(eventPath, '{invalid json', 'utf8');
 
   await assert.rejects(

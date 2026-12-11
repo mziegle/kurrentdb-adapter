@@ -201,6 +201,7 @@ describe('official live subscription through the limited probe proxy', () => {
         '-out',
         csr,
       ]);
+      // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Write the OpenSSL fixture under the test's temporary directory.
       writeFileSync(
         extensions,
         'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n',
@@ -235,6 +236,7 @@ describe('official live subscription through the limited probe proxy', () => {
         tls,
       );
       const port = (secureProxy.address() as AddressInfo).port;
+      // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Read the generated CA from the test's temporary directory.
       const ca = readFileSync(caFile);
       const event = jsonEvent({ type: 'tls-smoke', data: {} });
 

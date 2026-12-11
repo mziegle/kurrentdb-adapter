@@ -217,6 +217,7 @@ function resolveProtoDir(): string {
   ];
 
   for (const candidate of candidates) {
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Probe fixed schema paths relative to the application or its working directory.
     if (existsSync(join(candidate, 'streams.proto'))) {
       return candidate;
     }
@@ -741,7 +742,7 @@ function tryHandlePingRequest(clientSocket: Socket, chunk: Buffer): boolean {
     return false;
   }
 
-  const acceptHeader = getHeaderValue(requestText, 'accept');
+  const acceptHeader = requestText.match(/^accept:\s*(.+)$/im)?.[1]?.trim();
   const response = createPingHttpResponse(acceptHeader);
 
   writeHttpResponse(
@@ -785,16 +786,6 @@ function writeHttpResponse(
       body,
     ].join('\r\n'),
   );
-}
-
-function getHeaderValue(
-  requestText: string,
-  headerName: string,
-): string | undefined {
-  const pattern = new RegExp(`^${headerName}:\\s*(.+)$`, 'im');
-  const matched = requestText.match(pattern);
-
-  return matched?.[1]?.trim();
 }
 
 function createPingHttpResponse(acceptHeader?: string): {

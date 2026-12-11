@@ -39,6 +39,7 @@ async function maybeLoadConfigFile(): Promise<ConfigFileLoad> {
   const configPath = resolveConfigPath();
 
   try {
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The local CLI environment selects its configuration file.
     const content = await readFile(configPath, 'utf8');
 
     return {

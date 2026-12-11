@@ -28,9 +28,11 @@ test('trace proxy forwards requests without logging credentials or wire payloads
     await once(client, 'connect');
     client.end(request);
     await once(client, 'close');
-    assert.match(logs.join('\n'), /HTTP\/1\.1/);
-    assert.doesNotMatch(logs.join('\n'), new RegExp(secret));
-    assert.doesNotMatch(logs.join('\n'), new RegExp(Buffer.from(secret).toString('hex')));
+    const output = logs.join('\n');
+
+    assert.match(output, /HTTP\/1\.1/);
+    assert.equal(output.includes(secret), false, 'trace logged the plaintext secret');
+    assert.equal(output.includes(Buffer.from(secret).toString('hex')), false, 'trace logged the hex secret');
   } finally {
     await tracer.close();
     await new Promise((resolve) => upstream.close(resolve));

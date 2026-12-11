@@ -23,6 +23,7 @@ for (const path of paths) {
   let source;
 
   try {
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The check reads paths from the current Git working tree.
     source = readFileSync(path, 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') {
