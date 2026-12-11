@@ -50,6 +50,7 @@ export function runMongoGroup<T, R>(
   limits: { maxAttempts: number; maxCommitAttempts: number },
   ownership: BorrowedOwnership,
 ): Promise<BorrowedGroupOutcome>;
+
 export async function runMongoGroup<T, R>(
   client: MongoClient,
   batch: Batch<T, R>,
@@ -85,6 +86,7 @@ export async function runMongoGroup<T, R>(
           session.startTransaction({
             writeConcern: { w: 'majority', j: true },
           });
+
           try {
             await work();
 

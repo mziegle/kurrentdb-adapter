@@ -71,12 +71,14 @@ describe('MongoDB backend through the official client', () => {
     }).compile();
 
     backend = fixture.get<EventStoreBackend>(EVENT_STORE_BACKEND);
+
     try {
       backend.startScavenge({ options: undefined });
       throw new Error('expected scavenging to be disabled');
     } catch (error: unknown) {
       expect(error).toMatchObject({ code: status.UNIMPLEMENTED });
     }
+
     const port = await getFreePort();
 
     app = fixture.createNestMicroservice({
@@ -142,6 +144,7 @@ describe('MongoDB backend through the official client', () => {
           didEnter = true;
           observed(context);
           await gate;
+
           try {
             return await original(request, context);
           } finally {
@@ -301,6 +304,7 @@ describe('MongoDB backend through the official client', () => {
         },
         void
       >;
+
       const next = async () => {
         let timer: NodeJS.Timeout | undefined;
 
@@ -448,6 +452,7 @@ describe('MongoDB backend through the official client', () => {
         } finally {
           clearTimeout(timer);
         }
+
         await writer.appendToStream(
           stream,
           ['during-one', 'during-two'].map((type) =>
@@ -517,6 +522,7 @@ describe('MongoDB backend through the official client', () => {
         },
         void
       >;
+
       const next = async () => {
         let timer: NodeJS.Timeout | undefined;
 
@@ -534,6 +540,7 @@ describe('MongoDB backend through the official client', () => {
           clearTimeout(timer);
         }
       };
+
       const seen: string[] = [];
 
       while (!seen.includes('all-history')) {
@@ -630,6 +637,7 @@ describe('MongoDB backend through the official client', () => {
           process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = previousOptIn;
         }
       }
+
       await backend.onModuleInit();
     });
 
@@ -645,6 +653,7 @@ describe('MongoDB backend through the official client', () => {
         jsonEvent({ type: 'last', data: {} }),
       ]);
       await client.setStreamMetadata(stream, { truncateBefore: 5 });
+
       const readAll = async () => {
         const types: string[] = [];
 
@@ -690,6 +699,7 @@ describe('MongoDB backend through the official client', () => {
           streamState: NO_STREAM,
         },
       );
+
       const readAll = async () => {
         const types: string[] = [];
 

@@ -87,6 +87,7 @@ describe('Mongo group commit through AppModule', () => {
       imports: [AppModule],
     }).compile();
     const backend = fixture.get<MongoEventStoreService>(EVENT_STORE_BACKEND);
+
     const shutdownShared = async () => {
       if (!shared) {
         return;
@@ -110,6 +111,7 @@ describe('Mongo group commit through AppModule', () => {
         }
       }
     };
+
     const mongo = backend['infrastructure'].getClient();
 
     Object.assign(mongo.options, { monitorCommands: true });
@@ -170,6 +172,7 @@ describe('Mongo group commit through AppModule', () => {
         return session;
       });
     const close = jest.spyOn(mongo, 'close');
+
     const bounded = async <T>(
       promise: Promise<T>,
       label: string,
@@ -192,6 +195,7 @@ describe('Mongo group commit through AppModule', () => {
         }
       }
     };
+
     let appClosed = false;
     let reader: Awaited<ReturnType<typeof start>> | undefined;
     let live: Promise<void>[] = [];
@@ -385,6 +389,7 @@ describe('Mongo group commit through AppModule', () => {
       // before the injected error. Production must retain the uncertain permit.
       let safeToCloseFixtureClient = false;
       let commands = 0;
+
       const listener = (event: { commandName: string }) => {
         if (event.commandName === 'commitTransaction') {
           commands++;
@@ -526,6 +531,7 @@ describe('Mongo group commit through AppModule', () => {
     async (enabled) => {
       const { app, client, mongo } = await start(enabled);
       const commits: Record<string, unknown>[] = [];
+
       const listener = (event: {
         commandName: string;
         command: Record<string, unknown>;
@@ -536,6 +542,7 @@ describe('Mongo group commit through AppModule', () => {
       };
 
       mongo.on('commandStarted', listener);
+
       try {
         const results = await Promise.all(
           ['a', 'b'].map((stream) =>
@@ -567,6 +574,7 @@ describe('Mongo group commit through AppModule', () => {
   it('keeps ineligible requests on the ordinary path', async () => {
     const { app, client, mongo } = await start(true);
     const commits: string[] = [];
+
     const listener = (event: { commandName: string }) => {
       if (event.commandName === 'commitTransaction') {
         commits.push(event.commandName);
@@ -574,6 +582,7 @@ describe('Mongo group commit through AppModule', () => {
     };
 
     mongo.on('commandStarted', listener);
+
     try {
       await client.appendToStream(
         'eligible-control',

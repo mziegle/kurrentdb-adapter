@@ -21,6 +21,7 @@ describe('isolated group queue', () => {
       expect(queue.retainedBytes).toBe(0);
     },
   );
+
   it('rejects foreign members and stale attempts without leaking capacity', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,
@@ -46,8 +47,10 @@ describe('isolated group queue', () => {
     expect(queue.cancel(other)).toBe(true);
     expect(queue.retainedBytes).toBe(0);
   });
+
   it('preserves settled members through cancellation and shutdown while retaining the owner', async () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 2,
@@ -91,6 +94,7 @@ describe('isolated group queue', () => {
       jest.useRealTimers();
     }
   });
+
   it('requires the actual owner to authorize the abort handoff', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -112,6 +116,7 @@ describe('isolated group queue', () => {
     release();
     expect(queue.retainedBytes).toBe(0);
   });
+
   it('hands off a tombstone error and a healthy result after confirmed abort', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,
@@ -142,8 +147,10 @@ describe('isolated group queue', () => {
     expect(queue.retainedBytes).toBe(0);
     expect(queue.activeGroups).toBe(0);
   });
+
   it('times out multiple active groups and rejects late settlements', async () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 3,
@@ -174,6 +181,7 @@ describe('isolated group queue', () => {
       jest.useRealTimers();
     }
   });
+
   it.each(['abort', 'unknown'] as const)(
     'retains capacity across retry and releases it exactly once on %s',
     (outcome) => {
@@ -202,6 +210,7 @@ describe('isolated group queue', () => {
       expect(queue.seal(1).members).toEqual([next]);
     },
   );
+
   it('releases queued bytes on cancellation and rejects oversized requests', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,
@@ -217,6 +226,7 @@ describe('isolated group queue', () => {
     expect(queue.cancel(member)).toBe(false);
     expect(queue.enqueue('replacement', 1, 2)).toBeDefined();
   });
+
   it('counts queued and sealed bytes until the active group settles', () => {
     const limits = {
       maxRequests: 3,
@@ -237,6 +247,7 @@ describe('isolated group queue', () => {
     expect(queue.enqueue('fits', 1, 3)).toBeDefined();
     expect(second.state).toBe('queued');
   });
+
   it('seals distinct streams and preserves duplicate requests for the next group', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 4,
@@ -281,8 +292,10 @@ describe('isolated group queue', () => {
     active.commit(attempt);
     expect(queue.seal(2).members).toEqual([second, third]);
   });
+
   it('drains shutdown immediately on settlement and clears its timer', async () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 1,
@@ -308,6 +321,7 @@ describe('isolated group queue', () => {
 
   it('excludes deadlines expired at seal even before timer callback runs', () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 2,
@@ -326,6 +340,7 @@ describe('isolated group queue', () => {
       jest.useRealTimers();
     }
   });
+
   it('owns cancellation options even if caller mutates the options object', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -343,6 +358,7 @@ describe('isolated group queue', () => {
     expect(member.state).toBe('cancelled');
     expect(remove).toHaveBeenCalled();
   });
+
   it('owns a snapshot of admission limits', () => {
     const limits = { maxRequests: 1, maxEvents: 1, maxBytes: 1 };
     const queue = new GroupQueue(limits);
@@ -353,8 +369,10 @@ describe('isolated group queue', () => {
     queue.enqueue('first', 1, 1);
     expect(queue.enqueue('second', 1, 1)).toBeUndefined();
   });
+
   it('bounds shutdown and classifies unresolved sealed work as unknown', async () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 2,
@@ -378,8 +396,10 @@ describe('isolated group queue', () => {
       jest.useRealTimers();
     }
   });
+
   it('cancels expired or aborted queued members and releases listeners at seal', () => {
     jest.useFakeTimers();
+
     try {
       const queue = new GroupQueue<string, string>({
         maxRequests: 3,
@@ -413,6 +433,7 @@ describe('isolated group queue', () => {
       jest.useRealTimers();
     }
   });
+
   it('prevents callers from changing membership or state', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -435,6 +456,7 @@ describe('isolated group queue', () => {
     expect(member.state).toBe('sealed');
     expect(batch.members).toEqual([member]);
   });
+
   it('seals a bounded batch in admission order', () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,

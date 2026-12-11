@@ -272,6 +272,7 @@ describe('Mongo AppModule BatchAppend overload', () => {
       await Promise.all(clients.map((session) => session.dispose()));
       expect(settled).toEqual([...committed.map(() => 'success'), 'error']);
     }
+
     const later = jsonEvent({ type: 'recovered', data: { payload } });
 
     expect(

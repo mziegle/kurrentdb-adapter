@@ -57,6 +57,7 @@ test('shows config sources for the default endpoint', async () => {
 function restoreEnv(name, value) {
   if (value === undefined) {
     delete process.env[name];
+
     return;
   }
 

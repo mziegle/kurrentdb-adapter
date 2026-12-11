@@ -402,6 +402,7 @@ export class MongoEventStoreService
       };
     });
   }
+
   async batchAppend(
     requests: BatchAppendReq[],
     context?: WriteRequestContext,
@@ -463,6 +464,7 @@ export class MongoEventStoreService
       // Settle this correlation without tearing down the shared BatchAppend RPC.
       throw new GroupDispatchError('unknown', error);
     }
+
     const common = {
       correlationId: first.correlationId,
       streamIdentifier: options.streamIdentifier,
@@ -492,6 +494,7 @@ export class MongoEventStoreService
       ),
     };
   }
+
   async delete(
     request: DeleteReq,
     context?: WriteRequestContext,
@@ -600,6 +603,7 @@ export class MongoEventStoreService
       cleanup,
     );
   }
+
   async tombstone(
     request: TombstoneReq,
     context?: WriteRequestContext,
@@ -717,6 +721,7 @@ export class MongoEventStoreService
       cleanup,
     );
   }
+
   startScavenge(): ScavengeResp {
     if (this.shuttingDown) {
       throw new GroupDispatchError('closed');
@@ -747,6 +752,7 @@ export class MongoEventStoreService
 
     return { scavengeId, scavengeResult: ScavengeResp_ScavengeResult.Started };
   }
+
   stopScavenge(request: StopScavengeReq): ScavengeResp {
     const scavengeId = request.options?.scavengeId ?? '';
     const state = this.scavenges.get(scavengeId);
@@ -788,6 +794,7 @@ export class MongoEventStoreService
             const session = client.startSession();
 
             cleanup.cleanup = 'unconfirmed';
+
             try {
               await session.withTransaction(
                 async () => {

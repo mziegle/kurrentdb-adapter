@@ -7,11 +7,14 @@ test('subscribe smoke test starts at the beginning, not after revision zero', as
   class RecordingBackend extends MockBackendClient {
     subscribeToStream(stream, revision) {
       this.requestedRevision = revision;
+
       return super.subscribeToStream(stream, revision);
     }
   }
+
   const backend = new RecordingBackend();
   const result = await runSubscribeTest(backend);
+
   assert.equal(result.delivered, 3);
   assert.equal(backend.requestedRevision, undefined);
 });

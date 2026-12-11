@@ -22,6 +22,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['test/**/*.mjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+  },
+  {
     ignores: ['dist/**'],
   },
 );

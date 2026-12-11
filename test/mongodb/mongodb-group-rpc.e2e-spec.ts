@@ -189,6 +189,7 @@ describe('test-only Mongo group RPC bridge', () => {
     await container?.stop();
     process.env = previous;
   });
+
   // A started event alone only proves a driver attempted to send. Require either
   // a server reply or a matching in-progress operation on the replica-set primary.
   function counterCommandGate(source: MongoClient) {
@@ -196,6 +197,7 @@ describe('test-only Mongo group RPC bridge', () => {
       | { requestId: number; lsid: unknown; txnNumber: unknown }
       | undefined;
     let replied = false;
+
     const started = (event: {
       commandName: string;
       requestId: number;
@@ -213,11 +215,13 @@ describe('test-only Mongo group RPC bridge', () => {
         };
       }
     };
+
     const finished = (event: { requestId: number }) => {
       if (event.requestId === observed?.requestId) {
         replied = true;
       }
     };
+
     const failed = (event: { requestId: number; failure: Error }) => {
       if (event.failure instanceof MongoServerError) {
         finished(event);
@@ -291,6 +295,7 @@ describe('test-only Mongo group RPC bridge', () => {
       });
     const competing = counterCommandGate(mongo);
     const commits: Record<string, unknown>[] = [];
+
     const listener = (event: {
       commandName: string;
       command: Record<string, unknown>;
@@ -302,6 +307,7 @@ describe('test-only Mongo group RPC bridge', () => {
 
     mongo2.on('commandStarted', listener);
     mongo.on('commandStarted', listener);
+
     try {
       const deletion = client2.tombstoneStream('race-first');
 
@@ -432,6 +438,7 @@ describe('test-only Mongo group RPC bridge', () => {
       });
     const competing = counterCommandGate(mongo2);
     const commits: Record<string, unknown>[] = [];
+
     const listener = (event: {
       commandName: string;
       command: Record<string, unknown>;
@@ -445,6 +452,7 @@ describe('test-only Mongo group RPC bridge', () => {
     mongo2.on('commandStarted', listener);
     const reversed: number[] = [];
     const successful = new Set<number>();
+
     const reversalStarted = (event: {
       requestId: number;
       commandName: string;
@@ -461,6 +469,7 @@ describe('test-only Mongo group RPC bridge', () => {
         reversed.push(event.requestId);
       }
     };
+
     const reversalSucceeded = (event: { requestId: number }) =>
       successful.add(event.requestId);
 
@@ -493,6 +502,7 @@ describe('test-only Mongo group RPC bridge', () => {
       } finally {
         clearInterval(poll);
       }
+
       const second = client.appendToStream(
         'race-reversed-live',
         jsonEvent({ type: 'live', data: {} }),
@@ -562,9 +572,11 @@ describe('test-only Mongo group RPC bridge', () => {
       mongo.off('commandSucceeded', reversalSucceeded);
     }
   });
+
   it('reports a tombstone independently while committing its healthy peer', async () => {
     const tombstone = await client.tombstoneStream('rpc-deleted');
     const commits: string[] = [];
+
     const listener = (event: { commandName: string }) => {
       if (event.commandName === 'commitTransaction') {
         commits.push(event.commandName);
@@ -572,6 +584,7 @@ describe('test-only Mongo group RPC bridge', () => {
     };
 
     mongo.on('commandStarted', listener);
+
     try {
       let markQueued!: () => void;
       const queued = new Promise<void>((resolve) => (markQueued = resolve));
@@ -636,6 +649,7 @@ describe('test-only Mongo group RPC bridge', () => {
       mongo.off('commandStarted', listener);
     }
   });
+
   it('orders a concurrent tombstone after a group holding the global fence', async () => {
     let release!: () => void;
     let entered!: () => void;
@@ -708,6 +722,7 @@ describe('test-only Mongo group RPC bridge', () => {
       tombstoneSpy.mockRestore();
     }
   });
+
   runGroupRpcBatchCases(() => ({
     client,
     mongo,

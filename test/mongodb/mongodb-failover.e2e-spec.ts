@@ -78,6 +78,7 @@ describe('MongoDB replica-set election through the official client', () => {
     const started = new Map<number, Record<string, unknown>>();
     const committed = new Map<string, Record<string, unknown>>();
     const unmatched: number[] = [];
+
     const onStarted = (event: CommandStartedEvent) => {
       if (event.commandName === 'commitTransaction') {
         const command: Record<string, unknown> = event.command;
@@ -85,6 +86,7 @@ describe('MongoDB replica-set election through the official client', () => {
         started.set(event.requestId, command);
       }
     };
+
     const onSucceeded = (event: CommandSucceededEvent) => {
       if (event.commandName !== 'commitTransaction') {
         return;
@@ -100,6 +102,7 @@ describe('MongoDB replica-set election through the official client', () => {
 
       committed.set(JSON.stringify([command.lsid, command.txnNumber]), command);
     };
+
     const verifyCommits = () => {
       expect(unmatched).toEqual([]);
 
@@ -136,6 +139,7 @@ describe('MongoDB replica-set election through the official client', () => {
       const oldPrimary = await replicaSet.primary();
 
       await replicaSet.pause(oldPrimary);
+
       try {
         expect(await replicaSet.primary(oldPrimary)).not.toBe(oldPrimary);
 
@@ -343,6 +347,7 @@ describe('MongoDB replica-set election through the official client', () => {
     const oldPrimary = await replicaSet.primary();
 
     await replicaSet.pause(oldPrimary);
+
     try {
       const newPrimary = await replicaSet.primary(oldPrimary);
 

@@ -14,16 +14,20 @@ class Call extends EventEmitter {
   getDeadline() {
     return this.deadline;
   }
+
   write(_response: unknown, callback: () => void) {
     callback();
   }
+
   end() {}
   destroy() {
     this.destroyed = true;
     this.emit('close');
   }
 }
+
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 const deferred = () => {
   let resolve!: (value: never) => void;
   const promise = new Promise<never>((done) => {
@@ -32,6 +36,7 @@ const deferred = () => {
 
   return { promise, resolve };
 };
+
 const stats = { startOperation: () => ({ succeeded() {}, failed() {} }) };
 
 describe('write context from gRPC streams', () => {
@@ -96,6 +101,7 @@ describe('write context from gRPC streams', () => {
       await dispatcher.shutdown(0);
     }
   });
+
   it('retains session capacity after deadline until gated transaction and cleanup settle', async () => {
     const service = new MongoEventStoreService();
 
@@ -175,6 +181,7 @@ describe('write context from gRPC streams', () => {
       spy.mockRestore();
     }
   });
+
   it('ignores batch fragments after cancellation before close', () => {
     const batchAppend = jest.fn(() => Promise.resolve({}));
     const controller = new StreamsController(
@@ -195,6 +202,7 @@ describe('write context from gRPC streams', () => {
     });
     expect(batchAppend).not.toHaveBeenCalled();
   });
+
   it.each(['delete', 'tombstone'] as const)(
     'cleans up unary %s listeners on backend failure',
     async (method) => {
@@ -219,6 +227,7 @@ describe('write context from gRPC streams', () => {
       expect(call.listenerCount('error')).toBe(0);
     },
   );
+
   it.each(['delete', 'tombstone'] as const)(
     'propagates unary %s deadline and cancellation until settlement',
     async (method) => {
@@ -255,6 +264,7 @@ describe('write context from gRPC streams', () => {
       expect(call.listenerCount('error')).toBe(0);
     },
   );
+
   it('propagates batch cancellation without a deadline after input half-close', () => {
     const batchAppend = jest.fn<Promise<never>, [unknown, unknown]>(
       () => deferred().promise,
@@ -281,8 +291,10 @@ describe('write context from gRPC streams', () => {
     call.emit('cancelled');
     expect(context.signal.aborted).toBe(true);
   });
+
   it('expires an append at its gRPC deadline and removes listeners after settlement', async () => {
     jest.useFakeTimers();
+
     try {
       const pending = deferred();
       const append = jest.fn<Promise<never>, [unknown, unknown]>(
@@ -308,6 +320,7 @@ describe('write context from gRPC streams', () => {
       jest.useRealTimers();
     }
   });
+
   it('uses the absolute batch deadline even with an infinite gRPC deadline', () => {
     const batchAppend = jest.fn<Promise<never>, [unknown, unknown]>(
       () => deferred().promise,
@@ -341,10 +354,12 @@ describe('write context from gRPC streams', () => {
     call.emit('close');
     expect(context.signal.aborted).toBe(true);
   });
+
   it.each(['deadline', 'deadline21100'] as const)(
     'rounds fractional %s down without affecting another correlation',
     (field) => {
       jest.useFakeTimers();
+
       try {
         jest.setSystemTime(1700000000000);
         const batchAppend = jest.fn<Promise<never>, [unknown, unknown]>(
@@ -393,8 +408,10 @@ describe('write context from gRPC streams', () => {
       }
     },
   );
+
   it('uses each batch group deadline from the first fragment, including buffering time', () => {
     jest.useFakeTimers();
+
     try {
       jest.setSystemTime(1700000000000);
       const batchAppend = jest.fn<Promise<never>, [unknown, unknown]>(
@@ -430,6 +447,7 @@ describe('write context from gRPC streams', () => {
       jest.useRealTimers();
     }
   });
+
   it('keeps batch correlation contexts alive independently until each backend write settles', async () => {
     const alpha = deferred();
     const beta = deferred();
@@ -471,6 +489,7 @@ describe('write context from gRPC streams', () => {
     beta.resolve({} as never);
     await tick();
   });
+
   it('passes append cancellation and deadline to the backend after input half-close', async () => {
     const pending = deferred();
     const append = jest.fn<Promise<never>, [unknown, unknown]>(

@@ -18,6 +18,7 @@ type Request = {
   events: NonNullable<AppendReq['proposedMessage']>[];
 };
 type Result = Awaited<ReturnType<MongoEventStoreService['appendGroupMember']>>;
+
 function request(stream: string): Request {
   return {
     stream,
@@ -35,6 +36,7 @@ function request(stream: string): Request {
     ],
   };
 }
+
 function gate() {
   let release!: () => void;
   const promise = new Promise<void>((resolve) => {
@@ -107,6 +109,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     await infrastructure?.close();
     await container?.stop();
   });
+
   it('holds real admission through session cleanup and excludes pre-start cancellation', async () => {
     const mutex = new TransactionAdmission(3, 3);
     const blocker = await mutex.acquire(1);
@@ -188,6 +191,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     controller.abort();
     await rejection;
     blocker();
+
     try {
       await cleaning.promise;
       let acquired = false;
@@ -205,6 +209,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     } finally {
       finishCleanup.release();
     }
+
     const rows = await db
       .collection<{ streamName: string }>('stream_events')
       .find()
@@ -214,6 +219,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     await dispatcher.shutdown(1000);
     await mutex.shutdown();
   });
+
   it('excludes individually cancelled members while admission waits and commits peers at contiguous positions', async () => {
     const admission = gate();
     const entered = gate();
@@ -291,6 +297,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     ]);
     await dispatcher.shutdown(1000);
   });
+
   it('keeps a post-start cancellation unknown while a peer commits and the session is cleaned', async () => {
     const started = gate();
     const work = gate();
@@ -350,6 +357,7 @@ describe('cooperative dispatcher Mongo integration', () => {
     } finally {
       work.release();
     }
+
     expect(await peer).toMatchObject({
       kind: 'result',
       value: { success: { position: { commitPosition: 2 } } },

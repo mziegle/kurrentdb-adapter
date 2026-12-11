@@ -65,6 +65,7 @@ test('late client close rejection marks shutdown failure after bounded timeout',
       rejectClose = reject;
     }),
   );
+
   try {
     const shutdown = service.onModuleDestroy();
 

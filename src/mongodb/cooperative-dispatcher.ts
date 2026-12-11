@@ -80,6 +80,7 @@ export class CooperativeDispatcher<T, R> {
 
     const result = new Promise<R>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       const cleanup = () => {
         if (timer !== undefined) {
           clearTimeout(timer);
@@ -87,6 +88,7 @@ export class CooperativeDispatcher<T, R> {
 
         signal?.removeEventListener('abort', cancel);
       };
+
       const cancel = () => {
         if (!this.pending.has(member)) {
           return;
@@ -106,6 +108,7 @@ export class CooperativeDispatcher<T, R> {
           this.clearTimer();
         }
       };
+
       const expire = () => {
         if (
           signal?.aborted ||
@@ -117,6 +120,7 @@ export class CooperativeDispatcher<T, R> {
 
       this.pending.set(member, { member, resolve, reject, cleanup, expire });
       signal?.addEventListener('abort', cancel, { once: true });
+
       const schedule = () => {
         if (deadline === undefined) {
           return;
@@ -216,6 +220,7 @@ export class CooperativeDispatcher<T, R> {
     let release: (() => void) | undefined;
     let called = false;
     let finished = false;
+
     const finalize = () => {
       if (called || finished) {
         throw new Error('finalize already used');
@@ -243,6 +248,7 @@ export class CooperativeDispatcher<T, R> {
 
       return batch;
     };
+
     let cleaned = false;
 
     void Promise.resolve()

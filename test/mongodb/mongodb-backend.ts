@@ -77,6 +77,7 @@ export async function setupMongoDBBackend(
           url: `127.0.0.1:${grpcPort}`,
         },
       });
+
       try {
         await app.listen();
         break;

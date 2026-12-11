@@ -146,6 +146,7 @@ describe.each([
     } finally {
       await start.unsubscribe();
     }
+
     const end = client.subscribeToStream(stream, { fromRevision: END });
 
     try {

@@ -65,6 +65,7 @@ describe('MongoDB event-store infrastructure', () => {
         commits.push(event.command);
       }
     });
+
     try {
       await infrastructure.connect();
       const session = client.startSession();
@@ -79,6 +80,7 @@ describe('MongoDB event-store infrastructure', () => {
       } finally {
         await session.endSession();
       }
+
       expect(commits).toHaveLength(1);
       expect(commits[0]).toMatchObject({
         writeConcern: { w: 'majority', j: true },
@@ -113,14 +115,17 @@ describe('MongoDB event-store infrastructure', () => {
       } finally {
         await session.endSession();
       }
+
       const docker = promisify(execFile);
 
       await docker('docker', ['pause', container.getId()]);
+
       try {
         await expect(client.db('admin').command({ ping: 1 })).rejects.toThrow();
       } finally {
         await docker('docker', ['unpause', container.getId()]);
       }
+
       expect(await events.find().toArray()).toEqual([
         expect.objectContaining({ value: 'durable' }),
       ]);

@@ -48,6 +48,7 @@ describe('isolated Mongo group runner', () => {
     await client?.close();
     await container?.stop();
   });
+
   it('ignores forged abort events with mismatched connection identity', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -95,6 +96,7 @@ describe('isolated Mongo group runner', () => {
     expect(await db.collection('forged_abort').countDocuments()).toBe(0);
     expect(queue.activeGroups).toBe(0);
   });
+
   it('does not certify a driver-swallowed abort failure', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -110,6 +112,7 @@ describe('isolated Mongo group runner', () => {
       mode: { times: 1 },
       data: { failCommands: ['abortTransaction'], errorCode: 2 },
     });
+
     try {
       const error: unknown = await runMongoGroup(
         client,
@@ -130,6 +133,7 @@ describe('isolated Mongo group runner', () => {
         .command({ configureFailPoint: 'failCommand', mode: 'off' });
     }
   });
+
   it('does not certify an acknowledged abort when shutdown times out before cleanup', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -176,11 +180,13 @@ describe('isolated Mongo group runner', () => {
     } finally {
       release();
     }
+
     const error = await running;
 
     expect(isDefinitiveGroupAbort(error, batch)).toBe(false);
     expect(queue.activeGroups).toBe(0);
   });
+
   it('does not authorize replay even after a real acknowledged abort', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 1,
@@ -191,6 +197,7 @@ describe('isolated Mongo group runner', () => {
     queue.enqueue('rollback', 1, 1);
     const batch = queue.seal(1);
     const commands: string[] = [];
+
     const listener = (event: { commandName: string }) => {
       commands.push(event.commandName);
     };
@@ -220,6 +227,7 @@ describe('isolated Mongo group runner', () => {
       client.off('commandSucceeded', listener);
     }
   });
+
   it('does not replay when the server rejects retry abort', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,
@@ -231,6 +239,7 @@ describe('isolated Mongo group runner', () => {
     const collection = db.collection('retry_abort_rejected');
     let calls = 0;
     let abortFailures = 0;
+
     const failed = (event: { commandName: string }) => {
       if (event.commandName === 'abortTransaction') {
         abortFailures++;
@@ -238,6 +247,7 @@ describe('isolated Mongo group runner', () => {
     };
 
     client.on('commandFailed', failed);
+
     try {
       const result: unknown = await runMongoGroup(
         client,
@@ -255,6 +265,7 @@ describe('isolated Mongo group runner', () => {
                 errorLabels: ['TransientTransactionError'],
               },
             });
+
             try {
               await collection.insertOne({ value }, { session });
             } catch (error) {
@@ -287,6 +298,7 @@ describe('isolated Mongo group runner', () => {
         .command({ configureFailPoint: 'failCommand', mode: 'off' });
     }
   });
+
   it('does not restage after a transient write even when cleanup can succeed', async () => {
     const queue = new GroupQueue<string, string>({
       maxRequests: 2,
@@ -297,6 +309,7 @@ describe('isolated Mongo group runner', () => {
     const b = queue.enqueue('retry-b', 1, 1)!;
     const collection = db.collection('restage_events');
     const commands: { lsid: unknown; txnNumber: { toString(): string } }[] = [];
+
     const monitor = (event: {
       commandName: string;
       command: { lsid: unknown; txnNumber: { toString(): string } };
@@ -362,6 +375,7 @@ describe('isolated Mongo group runner', () => {
         .command({ configureFailPoint: 'failCommand', mode: 'off' });
     }
   });
+
   it('does not replay after a labelled transient write failure with one attempt', async () => {
     const queue = new GroupQueue<string, number>({
       maxRequests: 2,
@@ -418,6 +432,7 @@ describe('isolated Mongo group runner', () => {
         errorLabels: ['UnknownTransactionCommitResult'],
       },
     });
+
     try {
       await expect(
         runMongoGroup(
@@ -455,6 +470,7 @@ describe('isolated Mongo group runner', () => {
       const b = queue.enqueue('lost-b', 1, 1)!;
       const collection = db.collection(`lost_reply_${exhausted}`);
       const commands: { lsid: unknown; txnNumber: unknown }[] = [];
+
       const monitor = (event: {
         commandName: string;
         command: { lsid?: unknown; txnNumber?: unknown };
@@ -595,6 +611,7 @@ describe('isolated Mongo group runner', () => {
     } finally {
       release();
     }
+
     expect(await settled).toBe('rejected');
     expect(member.outcome).toEqual({ kind: 'unknown' });
     expect(

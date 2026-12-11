@@ -25,6 +25,7 @@ async function main() {
       process.send?.({ kind });
       await new Promise<void>(() => {});
     };
+
     const leader = await startLeader(
       mongo,
       db,
@@ -50,6 +51,7 @@ async function main() {
     await mongo.close();
   }
 }
+
 void main().catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;

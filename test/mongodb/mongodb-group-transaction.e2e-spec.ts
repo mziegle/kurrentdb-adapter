@@ -204,6 +204,7 @@ describe('MongoDB test-only group transaction tracer', () => {
     const session = client.startSession();
 
     commands.length = 0;
+
     try {
       await executeGroup(
         queue.seal(2),
@@ -311,6 +312,7 @@ describe('MongoDB test-only group transaction tracer', () => {
     );
 
     await other.connect();
+
     try {
       const results = await Promise.all([
         writeValidatedGroup(client, db, [

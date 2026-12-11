@@ -49,6 +49,7 @@ test('a cancelled member is removed while the runner awaits admission', async ()
 
 test('finalize removes deadlines elapsed while timer delivery is delayed', async () => {
   jest.useFakeTimers();
+
   try {
     let resume!: () => void;
     let ready!: () => void;
@@ -166,6 +167,7 @@ test('cancellation after finalize is unknown and retains capacity until cleanup'
 
 test('shutdown times out a finalized runner without releasing its ownership', async () => {
   jest.useFakeTimers();
+
   try {
     let ready!: () => void;
     let resume!: () => void;

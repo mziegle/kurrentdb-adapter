@@ -14,6 +14,7 @@ type Request = {
   events: NonNullable<AppendReq['proposedMessage']>[];
 };
 type Result = Awaited<ReturnType<MongoEventStoreService['appendGroupMember']>>;
+
 function request(stream: string, type: string): Request {
   return {
     stream,
@@ -31,6 +32,7 @@ function request(stream: string, type: string): Request {
     ],
   };
 }
+
 function harness(
   client: MongoClient,
   db: Db,
@@ -108,6 +110,7 @@ describe('dispatcher with real Mongo group runner and adapter', () => {
   it('coalesces concurrent appends in one ordered majority journal transaction', async () => {
     const sessions: ClientSession[] = [];
     const commits: Record<string, unknown>[] = [];
+
     const listener = (event: {
       commandName: string;
       command: Record<string, unknown>;

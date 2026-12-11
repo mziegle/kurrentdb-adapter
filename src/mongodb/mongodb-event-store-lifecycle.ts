@@ -25,6 +25,7 @@ export abstract class MongoEventStoreLifecycle {
     GroupRequest,
     GroupResult
   >;
+
   protected readonly admission?: TransactionAdmission;
   protected shuttingDown = false;
   private readonly liveOrdinary = new Set<Promise<void>>();
@@ -34,6 +35,7 @@ export abstract class MongoEventStoreLifecycle {
 
   protected readonly scavengeEnabled =
     process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE === 'true';
+
   protected readonly liveScavengeTransactions = new Set<Promise<unknown>>();
   protected unconfirmedScavengeCleanup = false;
   protected readonly scavenges = new Map<
@@ -111,6 +113,7 @@ export abstract class MongoEventStoreLifecycle {
 
   async onModuleInit(): Promise<void> {
     await this.infrastructure.connect();
+
     try {
       await this.subscriptionNotifier.start(
         this.infrastructure
@@ -122,6 +125,7 @@ export abstract class MongoEventStoreLifecycle {
       throw error;
     }
   }
+
   private shutdownResponse?: Promise<void>;
 
   onModuleDestroy(): Promise<void> {
@@ -160,6 +164,7 @@ export abstract class MongoEventStoreLifecycle {
 
       await (this.closingClient ??= this.infrastructure.close());
     });
+
     const report = (message: string) => {
       try {
         console.error(message);
@@ -237,6 +242,7 @@ export abstract class MongoEventStoreLifecycle {
     const previouslyUnconfirmed = cleanup.cleanup === 'unconfirmed';
 
     cleanup.cleanup = 'unconfirmed';
+
     try {
       return await work();
     } finally {
@@ -304,6 +310,7 @@ export abstract class MongoEventStoreLifecycle {
           } catch {
             // Logging must not alter the uncertain transaction outcome.
           }
+
           throw new GroupDispatchError('unknown', error);
         }
 
@@ -336,6 +343,7 @@ export abstract class MongoEventStoreLifecycle {
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let settled = false;
+
       const clear = () => {
         context.signal.removeEventListener('abort', cancel);
 
@@ -343,6 +351,7 @@ export abstract class MongoEventStoreLifecycle {
           clearTimeout(timer);
         }
       };
+
       const cancel = () => {
         if (settled) {
           return;
@@ -352,6 +361,7 @@ export abstract class MongoEventStoreLifecycle {
         clear();
         reject(new GroupDispatchError('unknown'));
       };
+
       const expire = () => {
         if (
           context.signal.aborted ||

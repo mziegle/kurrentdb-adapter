@@ -25,6 +25,7 @@ describe('TransactionAdmission', () => {
     (await waiting)();
     (await mutex.acquire(5))();
   });
+
   it('removes cancelled queued owners without releasing the current owner', async () => {
     const mutex = new TransactionAdmission(2, 2);
     const owner = await mutex.acquire(1);
@@ -48,8 +49,10 @@ describe('TransactionAdmission', () => {
     owner();
     (await next)();
   });
+
   it('checks elapsed deadlines before granting even if the timer has not fired', async () => {
     jest.useFakeTimers();
+
     try {
       jest.setSystemTime(1000);
       const mutex = new TransactionAdmission(2, 2);
@@ -67,6 +70,7 @@ describe('TransactionAdmission', () => {
       jest.useRealTimers();
     }
   });
+
   it('shutdown rejects waiters but preserves the owner until its late release', async () => {
     const mutex = new TransactionAdmission(2, 2);
     const owner = await mutex.acquire(1);
@@ -87,6 +91,7 @@ describe('TransactionAdmission', () => {
     await drained;
     expect(done).toBe(true);
   });
+
   it('validates limits and reservation sizes without corrupting accounting', async () => {
     expect(() => new TransactionAdmission(0, 1)).toThrow();
     expect(() => new TransactionAdmission(1, Infinity)).toThrow();
@@ -97,6 +102,7 @@ describe('TransactionAdmission', () => {
     expect(() => mutex.acquire(1, { deadline: NaN })).toThrow();
     (await mutex.acquire(2))();
   });
+
   it('a duplicate late release cannot unlock the next owner', async () => {
     const mutex = new TransactionAdmission(3, 3);
     const first = await mutex.acquire(1);
@@ -117,8 +123,10 @@ describe('TransactionAdmission', () => {
     current();
     (await third)();
   });
+
   it('reclaims elapsed waiters before overload decisions even when timers are delayed', async () => {
     jest.useFakeTimers();
+
     try {
       jest.setSystemTime(1000);
       const mutex = new TransactionAdmission(2, 2);
@@ -138,6 +146,7 @@ describe('TransactionAdmission', () => {
       jest.useRealTimers();
     }
   });
+
   it('does not revoke ownership when an acquired request is aborted', async () => {
     const mutex = new TransactionAdmission(2, 2);
     const controller = new AbortController();
@@ -156,8 +165,10 @@ describe('TransactionAdmission', () => {
     owner();
     (await next)();
   });
+
   it('actively expires a waiter and immediately frees its reservation', async () => {
     jest.useFakeTimers();
+
     try {
       jest.setSystemTime(1000);
       const mutex = new TransactionAdmission(2, 2);
@@ -177,6 +188,7 @@ describe('TransactionAdmission', () => {
       jest.useRealTimers();
     }
   });
+
   it('grants one owner at a time in FIFO order', async () => {
     const mutex = new TransactionAdmission(3, 10);
     const first = await mutex.acquire(1);

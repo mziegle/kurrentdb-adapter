@@ -197,6 +197,7 @@ export function runGroupAppConcurrencyCases(start: StartGroupApp): void {
         } finally {
           await subscription.unsubscribe();
         }
+
         const failures = attempts.filter(
           (attempt) => attempt.result.status === 'rejected',
         ).length;
@@ -375,6 +376,7 @@ export function runGroupAppConcurrencyCases(start: StartGroupApp): void {
         }
       } finally {
         borrow.mockRestore();
+
         try {
           await client.dispose();
         } finally {

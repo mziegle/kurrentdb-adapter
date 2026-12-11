@@ -34,6 +34,7 @@ test('compares reference and adapter streams', async () => {
   await adapter.appendToStream(stream, [{ eventType: 'type-a', data: { x: 1 } }]);
 
   const result = await runCompareTest(reference, adapter, stream);
+
   assert.equal(result.referenceCount, 1);
   assert.equal(result.adapterCount, 1);
 });

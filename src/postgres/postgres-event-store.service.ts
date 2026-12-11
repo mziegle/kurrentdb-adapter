@@ -88,6 +88,7 @@ export class PostgresEventStoreService
         client.release();
       }
     }
+
     await this.subscriptions.initialize(
       this.pool,
       POSTGRES_STREAM_UPDATES_CHANNEL,

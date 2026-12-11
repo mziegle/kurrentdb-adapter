@@ -507,6 +507,7 @@ export class MongoEventStoreReader {
       await this.subscriptionNotifier.waitForChange(observedVersion);
     }
   }
+
   private async getStreamSubscriptionRevision(
     db: Db,
     streamName: string,

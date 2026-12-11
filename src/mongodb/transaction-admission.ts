@@ -68,6 +68,7 @@ export class TransactionAdmission {
 
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       const remove = (code: 'closed' | 'cancelled') => {
         const index = this.queue.indexOf(waiter);
 
@@ -81,6 +82,7 @@ export class TransactionAdmission {
         this.bytes -= bytes;
         reject(new GroupDispatchError(code));
       };
+
       const cancel = () => remove('cancelled');
       const waiter: Waiter = {
         bytes,
@@ -109,6 +111,7 @@ export class TransactionAdmission {
 
       this.queue.push(waiter);
       options.signal?.addEventListener('abort', cancel, { once: true });
+
       const schedule = () => {
         if (options.deadline === undefined || waiter.expire()) {
           return;

@@ -13,6 +13,7 @@ test('compareStreams matches identical streams', () => {
   };
 
   const result = compareStreams('s-1', [event], [event]);
+
   assert.equal(result.matches, true);
   assert.equal(result.mismatches.length, 0);
 });

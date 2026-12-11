@@ -15,6 +15,7 @@ const commit = (batch: Batch<string, string>) => {
 
 test('waits for the time window and separates duplicate stream keys', async () => {
   jest.useFakeTimers();
+
   try {
     const runner = jest.fn(commit);
     const dispatcher = new GroupDispatcher(
@@ -42,6 +43,7 @@ test('waits for the time window and separates duplicate stream keys', async () =
 
 test('cancels queued requests and removes their timers and listeners', async () => {
   jest.useFakeTimers();
+
   try {
     const controller = new AbortController();
     const remove = jest.spyOn(controller.signal, 'removeEventListener');
@@ -67,6 +69,7 @@ test('cancels queued requests and removes their timers and listeners', async () 
 
 test('shutdown times out an in-flight group with unknown outcome', async () => {
   jest.useFakeTimers();
+
   try {
     const runner = jest.fn(() => new Promise<void>(() => undefined));
     const dispatcher = new GroupDispatcher(
@@ -161,6 +164,7 @@ test('dispatches immediately at the event size limit', async () => {
 
 test('coalesces concurrent distinct streams and drains on shutdown', async () => {
   jest.useFakeTimers();
+
   try {
     const runner = jest.fn((batch: Batch<string, string>) => {
       const attempt = batch.beginAttempt();
@@ -229,6 +233,7 @@ test('post-seal cancellation settles only that caller unknown while the runner c
 
 test('deadline bounds a sealed caller even while transaction cleanup hangs', async () => {
   jest.useFakeTimers();
+
   try {
     const dispatcher = new GroupDispatcher(
       { maxRequests: 1, maxEvents: 1, maxBytes: 1 },
@@ -264,6 +269,7 @@ test('deadline bounds a sealed caller even while transaction cleanup hangs', asy
 
 test('an expired queued deadline is removed before a size-triggered seal', async () => {
   jest.useFakeTimers();
+
   try {
     const runner = jest.fn(commit);
     const dispatcher = new GroupDispatcher(
@@ -292,6 +298,7 @@ test('an expired queued deadline is removed before a size-triggered seal', async
 
 test('a deadline elapsed before runner settlement wins even if its timer is delayed', async () => {
   jest.useFakeTimers();
+
   try {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

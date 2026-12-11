@@ -11,15 +11,19 @@ test('trace proxy forwards requests without logging credentials or wire payloads
     assert.equal(data.toString(), request);
     socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n');
   }));
+
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const logs = [];
   const old = console.info;
+
   console.info = (...args) => logs.push(args.join(' '));
   const tracer = createTracer({ proxyHost: '127.0.0.1', proxyPort: '0', upstreamHost: '127.0.0.1', upstreamPort: String(upstream.address().port), verbosity: 'debug' });
+
   try {
     await tracer.listen();
     const client = connect(tracer.server.address().port, '127.0.0.1');
+
     client.on('data', () => {});
     await once(client, 'connect');
     client.end(request);

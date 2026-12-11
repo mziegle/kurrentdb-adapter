@@ -47,6 +47,7 @@ it('on shutdown signals drains the proxy before closing the application only onc
 
     return Promise.resolve();
   });
+
   let unregister = () => {};
 
   try {
@@ -273,6 +274,7 @@ it('bounds shutdown of an established proxy connection without touching another 
   const client = connect((proxy.address() as AddressInfo).port, '127.0.0.1');
 
   client.resume();
+
   try {
     const accepted = once(upstream, 'connection');
 
@@ -322,6 +324,7 @@ it('forwards a response after the client half-closes', async () => {
   const chunks: Buffer[] = [];
 
   client.on('data', (chunk: Buffer) => chunks.push(chunk));
+
   try {
     client.end('hello');
     await once(client, 'end');
@@ -614,6 +617,7 @@ it.each([
   ['PROXY_PREFACE_TIMEOUT_MS', ''],
 ])('rejects invalid %s configuration', async (key, value) => {
   process.env[key] = value;
+
   try {
     await expect(
       startProbeProxy(

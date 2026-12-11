@@ -81,6 +81,7 @@ export class StreamsController {
       const readLifetime = new AbortController();
       let cancelled = false;
       let completed = false;
+
       const cancelHandler = () => {
         cancelled = true;
         readLifetime.abort();
@@ -426,6 +427,7 @@ export class StreamsController {
     const writeContext = createWriteContext(call, groupDeadline);
 
     writeContext.context.retainUntil = retainUntil;
+
     try {
       let response: BatchAppendResp;
 

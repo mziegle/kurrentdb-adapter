@@ -25,6 +25,7 @@ export class BatchAppendSession {
     string,
     Set<ArrayBufferLike>
   >();
+
   private retainedBytes = 0;
   private retainedEvents = 0;
   private activeWrites = 0;
@@ -35,6 +36,7 @@ export class BatchAppendSession {
     bytes: number;
     writing: boolean;
   }>();
+
   private streamEnded = false;
   private streamClosed = false;
   private responseChain = Promise.resolve();
@@ -135,6 +137,7 @@ export class BatchAppendSession {
 
       return;
     }
+
     this.retainProcessFragment(correlationKey, processCharge, processFound);
     const requestGroup = this.pendingMessages.get(correlationKey) ?? [];
 
@@ -248,6 +251,7 @@ export class BatchAppendSession {
     this.activeKeys.add(correlationKey);
 
     let owners = 1;
+
     const release = () => {
       if (--owners !== 0) {
         return;
@@ -261,10 +265,12 @@ export class BatchAppendSession {
       this.activeKeys.delete(correlationKey);
       this.finishIfComplete();
     };
+
     const retainUntil = (completion: Promise<void>) => {
       owners += 1;
       void completion.then(release, () => undefined);
     };
+
     let handling: Promise<void>;
 
     try {
@@ -281,6 +287,7 @@ export class BatchAppendSession {
 
       return;
     }
+
     void handling
       .catch((error: unknown) => {
         if (!this.isClosed()) {
@@ -398,6 +405,7 @@ export class BatchAppendSession {
 
       return;
     }
+
     const options =
       this.pendingMessages.get(key)?.find((part) => part.options)?.options ??
       message.options;
@@ -463,6 +471,7 @@ export class BatchAppendSession {
 
       return;
     }
+
     processBytes += keyBytes + responseBytes;
     this.tombstoneBytes += keyBytes;
     this.tombstones.add(key);

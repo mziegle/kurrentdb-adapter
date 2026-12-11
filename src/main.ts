@@ -81,6 +81,7 @@ export function registerProxyShutdown(
   graceMs = PROXY_SHUTDOWN_GRACE_MS,
 ): () => void {
   let shuttingDown = false;
+
   const beginShutdown = () => {
     if (shuttingDown) {
       return;
@@ -95,9 +96,11 @@ export function registerProxyShutdown(
         } catch {
           /* best effort */
         }
+
         process.exitCode = 1;
       });
   };
+
   const handler = () => {
     if (shuttingDown && signals === process) {
       process.exit(1);
@@ -105,6 +108,7 @@ export function registerProxyShutdown(
 
     beginShutdown();
   };
+
   const errorState = proxyErrors.get(server);
 
   if (errorState) {
@@ -271,6 +275,7 @@ export async function startProbeProxy(
   }
 
   const sockets = new Set<Socket>();
+
   const track = (socket: Socket) => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
@@ -349,6 +354,7 @@ export async function startProbeProxy(
 
           upstreamSocket.pipe(clientSocket);
           const ready = upstreamSocket.write(chunk);
+
           const forward = () => {
             if (!clientSocket.destroyed && !upstreamSocket.destroyed) {
               clientSocket.pipe(upstreamSocket);
@@ -388,6 +394,7 @@ export async function startProbeProxy(
       destroyBoth();
     });
   };
+
   const server = tls
     ? createTlsServer({ allowHalfOpen: true, ...tls }, handleConnection)
     : createServer({ allowHalfOpen: true }, handleConnection);
@@ -406,11 +413,13 @@ export async function startProbeProxy(
   server.on('error', () => {
     errorState.failed = true;
     process.exitCode = 1;
+
     try {
       appLogger.error('Probe proxy server error');
     } catch {
       /* best effort */
     }
+
     errorState.shutdown?.();
   });
 

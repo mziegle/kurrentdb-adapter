@@ -44,11 +44,13 @@ function message(child: ChildProcess, kind: string): Promise<WorkerMessage> {
       () => finish(new Error(`timed out waiting for ${kind}`)),
       15000,
     );
+
     const onMessage = (value: WorkerMessage) => {
       if (value?.kind === kind) {
         finish(undefined, value);
       }
     };
+
     const onExit = () => finish(new Error(`worker exited before ${kind}`));
 
     function finish(error?: Error, value?: WorkerMessage) {
@@ -62,6 +64,7 @@ function message(child: ChildProcess, kind: string): Promise<WorkerMessage> {
         resolve(value);
       }
     }
+
     child.on('message', onMessage);
     child.on('exit', onExit);
   });
@@ -87,6 +90,7 @@ async function stop(child: ChildProcess) {
 
 describe('fixed leader process crash', () => {
   jest.setTimeout(120000);
+
   it.each([
     ['before commit', 'leader', 'staged', false],
     [

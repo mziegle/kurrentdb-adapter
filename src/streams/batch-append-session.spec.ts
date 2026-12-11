@@ -11,6 +11,7 @@ import {
 describe('BatchAppendSession', () => {
   it('expires abandoned incomplete groups so other sessions can use the budget', () => {
     jest.useFakeTimers();
+
     try {
       const call = new FakeBatchAppendCall();
       const session = new BatchAppendSession(
@@ -28,6 +29,7 @@ describe('BatchAppendSession', () => {
       jest.useRealTimers();
     }
   });
+
   it('shares backing charges across sessions and retains them through closed active cleanup', async () => {
     const calls = Array.from({ length: 8 }, () => new FakeBatchAppendCall());
     const cleanup = createDeferred<void>();
@@ -88,6 +90,7 @@ describe('BatchAppendSession', () => {
     expect(calls[6].ended).toBe(false);
     sessions.forEach((session) => session.onClose());
   });
+
   it('bounds incomplete requests across sessions and reuses released capacity', () => {
     const calls = Array.from({ length: 6 }, () => new FakeBatchAppendCall());
     const sessions = calls.map(
@@ -118,6 +121,7 @@ describe('BatchAppendSession', () => {
     expect(calls[5].ended).toBe(false);
     sessions.forEach((session) => session.onClose());
   });
+
   it('fails closed without throwing when the correlation id is malformed', () => {
     const call = new FakeBatchAppendCall();
     const session = new BatchAppendSession(
@@ -135,6 +139,7 @@ describe('BatchAppendSession', () => {
     expect(call.destroyed).toBe(true);
     expect(session['pendingMessages'].size).toBe(0);
   });
+
   it('fails closed before retaining unbounded incomplete correlations', () => {
     const call = new FakeBatchAppendCall();
     const handleGroup = jest.fn(async () => {});

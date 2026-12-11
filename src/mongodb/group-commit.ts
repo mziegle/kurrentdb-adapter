@@ -46,6 +46,7 @@ const timedOutBatches = new WeakSet<object>();
 export function hasBatchTimedOut(batch: object): boolean {
   return timedOutBatches.has(batch);
 }
+
 export class Batch<T, R> {
   #attempt = 0;
   #done = false;
@@ -69,6 +70,7 @@ export class Batch<T, R> {
       configurable: false,
     });
   }
+
   retain(): () => void {
     if (this.#done || this.#holds) {
       throw new Error('batch already owned or settled');
@@ -76,6 +78,7 @@ export class Batch<T, R> {
 
     this.#holds++;
     let released = false;
+
     const release = () => {
       if (released) {
         return;
@@ -95,6 +98,7 @@ export class Batch<T, R> {
 
     return release;
   }
+
   borrow(owner: () => void): BorrowedOwnership {
     if (this.#owner !== owner) {
       throw new Error('invalid owner');
@@ -106,20 +110,24 @@ export class Batch<T, R> {
 
     return token;
   }
+
   ownsBorrow(ownership: BorrowedOwnership): boolean {
     const borrowed = borrowedOwners.get(ownership);
 
     return borrowed?.batch === this && borrowed.owner === this.#owner;
   }
+
   #releaseIfDone(): void {
     if (this.#done && !this.#holds && !this.#released) {
       this.#released = true;
       this.#onDone();
     }
   }
+
   get settled(): boolean {
     return this.#done;
   }
+
   beginAttempt(): number {
     if (this.#done || this.#isolating) {
       throw new Error('batch settled');
@@ -129,6 +137,7 @@ export class Batch<T, R> {
 
     return ++this.#attempt;
   }
+
   private check(attempt: number): void {
     if (
       this.#done ||
@@ -139,6 +148,7 @@ export class Batch<T, R> {
       throw new Error('invalid attempt');
     }
   }
+
   /** Caller asserts the entire attempt is definitively aborted, never uncertain. */
   isolate(
     attempt: number,
@@ -197,6 +207,7 @@ export class Batch<T, R> {
       },
     });
   }
+
   timeout(): void {
     timedOutBatches.add(this);
 
@@ -218,6 +229,7 @@ export class Batch<T, R> {
 
     this.#releaseIfDone();
   }
+
   stage(attempt: number, member: Member<T, R>, result: R): void {
     this.check(attempt);
 
@@ -227,6 +239,7 @@ export class Batch<T, R> {
 
     this.#staged.set(member, result);
   }
+
   commit(attempt: number): void {
     this.check(attempt);
 
@@ -247,6 +260,7 @@ export class Batch<T, R> {
 
     this.#staged.clear();
   }
+
   abort(attempt: number): void {
     this.check(attempt);
     this.#done = true;
@@ -258,6 +272,7 @@ export class Batch<T, R> {
       internal(member).state = 'settled';
     }
   }
+
   unknown(attempt: number): void {
     this.check(attempt);
     this.#done = true;
@@ -281,6 +296,7 @@ export class GroupQueue<T, R> {
     Member<T, R>,
     { cleanup: () => void; expired: () => boolean }
   >();
+
   #limits: Limits;
   #maxActiveGroups: number;
   #maxRetainedBytes: number;
@@ -288,9 +304,11 @@ export class GroupQueue<T, R> {
   get activeGroups(): number {
     return this.#active.size;
   }
+
   get retainedBytes(): number {
     return this.#retainedBytes;
   }
+
   constructor(limits: Limits) {
     for (const limit of [
       limits.maxRequests,
@@ -308,6 +326,7 @@ export class GroupQueue<T, R> {
     this.#maxActiveGroups = limits.maxActiveGroups ?? limits.maxRequests;
     this.#maxRetainedBytes = limits.maxRetainedBytes ?? limits.maxBytes;
   }
+
   enqueue(
     value: T,
     events: number,
@@ -367,9 +386,11 @@ export class GroupQueue<T, R> {
     const expired = () =>
       !!options.signal?.aborted ||
       (options.deadline !== undefined && Date.now() >= options.deadline);
+
     const onAbort = () => {
       this.cancel(member);
     };
+
     const cleanup = () => {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -381,6 +402,7 @@ export class GroupQueue<T, R> {
 
     this.#watchers.set(member, { cleanup, expired });
     options.signal?.addEventListener('abort', onAbort, { once: true });
+
     const schedule = () => {
       if (expired()) {
         this.cancel(member);
@@ -400,6 +422,7 @@ export class GroupQueue<T, R> {
 
     return member;
   }
+
   shutdown(timeout: number): Promise<void> {
     if (!Number.isSafeInteger(timeout) || timeout < 0 || timeout > 2147483647) {
       throw new Error('invalid shutdown timeout');
@@ -437,6 +460,7 @@ export class GroupQueue<T, R> {
 
     return this.#shutdownPromise;
   }
+
   cancel(member: Member<T, R>): boolean {
     const index = this.#members.indexOf(member);
 
@@ -451,6 +475,7 @@ export class GroupQueue<T, R> {
 
     return true;
   }
+
   seal(max: number, distinctKey?: (value: T) => string): Batch<T, R> {
     if (this.#closed) {
       throw new Error('queue closed');

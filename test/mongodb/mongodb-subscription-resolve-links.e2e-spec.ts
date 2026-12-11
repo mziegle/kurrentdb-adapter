@@ -62,6 +62,7 @@ describe.each([
       } finally {
         await subscription.unsubscribe();
       }
+
       expect(revisions).toEqual(expected);
     },
     20_000,
@@ -129,6 +130,7 @@ describe.each([
     } finally {
       await subscription.unsubscribe();
     }
+
     expect(types).toEqual(['item', 'item', 'item']);
   }, 20_000);
 });

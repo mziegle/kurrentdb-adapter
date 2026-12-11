@@ -5,6 +5,7 @@ import * as routing from './mongodb-fixed-leader';
 
 describe('test-only fixed leader routing', () => {
   jest.setTimeout(120000);
+
   it('routes independent clients through one bounded fenced writer', async () => {
     let container: StartedTestContainer | undefined;
     let mongo: MongoClient | undefined;
@@ -111,6 +112,7 @@ describe('test-only fixed leader routing', () => {
         release();
         await gated.close();
       }
+
       // Close waits for accepted writes even after the caller has timed out.
       expect(
         await db.collection('events').countDocuments({ name: 'timed-out' }),

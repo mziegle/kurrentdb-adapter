@@ -28,6 +28,7 @@ export function createWriteContext(
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const dispose = () => {
     if (timer) {
       clearTimeout(timer);
@@ -37,10 +38,12 @@ export function createWriteContext(
     call.off('close', abort);
     call.off('error', abort);
   };
+
   const abort = () => {
     controller.abort();
     dispose();
   };
+
   const schedule = () => {
     if (controller.signal.aborted || context.deadline === undefined) {
       return;

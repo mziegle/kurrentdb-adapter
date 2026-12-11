@@ -55,6 +55,7 @@ describe('actual adapter gRPC receive limit', () => {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
+
     const capture = (chunk: Buffer) => {
       const text = chunk.toString();
 

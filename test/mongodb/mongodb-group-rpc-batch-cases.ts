@@ -38,6 +38,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
 
   it('coalesces two official-client ANY appends into one majority journal commit', async () => {
     const commits: Record<string, unknown>[] = [];
+
     const listener = (event: {
       commandName: string;
       command: Record<string, unknown>;
@@ -48,6 +49,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
     };
 
     mongo.on('commandStarted', listener);
+
     try {
       const results = await Promise.all(
         ['rpc-a', 'rpc-b'].map((stream) =>
@@ -66,6 +68,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
       mongo.off('commandStarted', listener);
     }
   });
+
   it('isolates capacity rejection from a concurrent append on the same client', async () => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const results = await Promise.race([
@@ -111,6 +114,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
 
     expect(types).toEqual([]);
   });
+
   it('isolates a queued deadline from a concurrent append on the same client', async () => {
     let release!: () => void;
     let entered!: () => void;
@@ -183,6 +187,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
       commit.mockRestore();
     }
   });
+
   it('settles a sealed expired caller unknown while its peer and late write commit', async () => {
     let release!: () => void;
     let entered!: () => void;
@@ -258,6 +263,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
       enqueue.mockRestore();
     }
   });
+
   it('rejects each uncertain correlation without retrying committed writes', async () => {
     observedOutcomes.length = 0;
     // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -269,6 +275,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
         throw new Error('injected lost commit acknowledgement');
       });
     const commits: string[] = [];
+
     const listener = (event: { commandName: string }) => {
       if (event.commandName === 'commitTransaction') {
         commits.push(event.commandName);
@@ -276,6 +283,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
     };
 
     mongo.on('commandStarted', listener);
+
     try {
       const appends = ['rpc-unknown-a', 'rpc-unknown-b'].map((stream) =>
         client.appendToStream(

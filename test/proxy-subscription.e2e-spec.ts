@@ -168,6 +168,7 @@ describe('official live subscription through the limited probe proxy', () => {
       const caKey = join(directory, 'ca-key.pem');
       const csr = join(directory, 'server.csr');
       const extensions = join(directory, 'server.ext');
+
       const openssl = (args: string[]) => {
         execFileSync('openssl', args, { stdio: 'ignore' });
       };

@@ -54,6 +54,7 @@ export async function startLeader(
         .run(async () => {
           active++;
           peak = Math.max(peak, active);
+
           try {
             await protectedWrite(
               client,
@@ -120,6 +121,7 @@ export function submit(
     let settled = false;
     let response = '';
     const socket = createConnection({ port, host: '127.0.0.1' });
+
     const finish = (result: Outcome) => {
       if (settled) {
         return;

@@ -28,9 +28,11 @@ describe('BatchAppendSession', () => {
     expect(call.ended).toBe(true);
     expect(call.writes).toHaveLength(0);
   });
+
   it('fails closed without queuing a rejection when the shared budget cannot cover it', () => {
     const spy = jest.spyOn(sizing, 'requestSize');
     const sessions: BatchAppendSession[] = [];
+
     const make = (call = new FakeBatchAppendCall()) => {
       const session = new BatchAppendSession(
         call as never,
@@ -85,8 +87,10 @@ describe('BatchAppendSession', () => {
     sessions.forEach((session) => session.onClose());
     spy.mockRestore();
   });
+
   it('drops queued rejections on close but keeps an in-flight response charged until callback', async () => {
     const spy = jest.spyOn(sizing, 'requestSize');
+
     const probe = () => {
       const peer = new BatchAppendSession(
         new FakeBatchAppendCall() as never,
@@ -103,6 +107,7 @@ describe('BatchAppendSession', () => {
 
       return limit;
     };
+
     const baseline = probe();
     const calls = [new FakeBatchAppendCall(), new FakeBatchAppendCall()];
     const callbacks: ((error?: Error | null) => void)[] = [];
@@ -144,6 +149,7 @@ describe('BatchAppendSession', () => {
     expect(probe()).toBe(baseline);
     spy.mockRestore();
   });
+
   it('charges stalled rejection responses across sessions until their write callback', async () => {
     const spy = jest.spyOn(sizing, 'requestSize');
     const call = new FakeBatchAppendCall();
@@ -158,6 +164,7 @@ describe('BatchAppendSession', () => {
       (id) => id?.string ?? '',
       (e) => e as Error,
     );
+
     const probe = () => {
       const peer = new BatchAppendSession(
         new FakeBatchAppendCall() as never,
@@ -174,6 +181,7 @@ describe('BatchAppendSession', () => {
 
       return limit;
     };
+
     const baseline = probe();
     const request = createBatchAppendRequest('oversized', 'event', true);
 
@@ -189,6 +197,7 @@ describe('BatchAppendSession', () => {
     expect(probe()).toBe(baseline);
     spy.mockRestore();
   });
+
   it('does not dispatch a structured alias of a tombstoned UUID and preserves peers and response id', async () => {
     const call = new FakeBatchAppendCall();
     const handler = jest.fn(async (group: BatchAppendReq[]) => {
@@ -310,6 +319,7 @@ describe('BatchAppendSession', () => {
       expect(() => correlationKey(bad as never)).toThrow();
     }
   });
+
   it('tombstones non-final overflow for the lifetime of the stream while peers continue', async () => {
     const call = new FakeBatchAppendCall();
     const handleGroup = jest.fn(async (group: BatchAppendReq[]) => {
@@ -344,6 +354,7 @@ describe('BatchAppendSession', () => {
     expect(handleGroup.mock.calls[0][0][0].correlationId?.string).toBe('peer');
     session.onClose();
   });
+
   it('fails closed only after 64 lifetime tombstones, even after rejection writes finish', async () => {
     const call = new FakeBatchAppendCall();
     const session = new BatchAppendSession(
@@ -375,6 +386,7 @@ describe('BatchAppendSession', () => {
 
   it('keeps a tombstone past the incomplete-group timeout without closing the stream', async () => {
     jest.useFakeTimers();
+
     try {
       const call = new FakeBatchAppendCall();
       const handler = jest.fn(async () => {});
@@ -465,6 +477,7 @@ describe('BatchAppendSession', () => {
     session.onClose();
     expect(session['retainedBytes']).toBe(0);
   });
+
   it('waits for a correlated rejection write before ending input', async () => {
     const call = new FakeBatchAppendCall();
     let finishWrite!: (error?: Error | null) => void;

@@ -107,6 +107,7 @@ describe('isolated group runner using the adapter append helper', () => {
     } finally {
       await session.endSession();
     }
+
     const q = queue();
     const a = q.enqueue(request('existing', 0, ['a1', 'a2']), 2, 1)!;
     const b = q.enqueue(request('new', 'new', ['b']), 1, 1)!;
@@ -175,6 +176,7 @@ describe('isolated group runner using the adapter append helper', () => {
     } finally {
       await session.endSession();
     }
+
     const q = queue();
     const a = q.enqueue(request('existing', 0, ['stale']), 1, 1)!;
     const b = q.enqueue(request('fresh', 'new', ['fresh']), 1, 1)!;
@@ -359,6 +361,7 @@ describe('isolated group runner using the adapter append helper', () => {
         errorLabels: ['TransientTransactionError'],
       },
     });
+
     try {
       await expect(
         runMongoGroup(

@@ -12,6 +12,7 @@ export function requestSize(
 ): number {
   let size = 0;
   const seen = new WeakSet<object>();
+
   const add = (amount: number) => {
     size += amount;
 
@@ -19,6 +20,7 @@ export function requestSize(
       throw new GroupDispatchError('capacity');
     }
   };
+
   const visit = (item: unknown, depth: number): void => {
     add(32);
 

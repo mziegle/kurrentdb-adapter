@@ -23,6 +23,7 @@ test('diagnostic failure cannot change an unconfirmed write outcome', async () =
       endSession: () => Promise.reject(new Error('cleanup')),
     }),
   } as never);
+
   try {
     await expect(
       service.delete({

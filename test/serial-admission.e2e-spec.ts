@@ -28,6 +28,7 @@ describe('test-only serial admission', () => {
     expect(await outcome).toBe('cancelled');
     expect(ran).toBe(false);
   });
+
   it('serializes calls, rejects overflow, and continues after failure', async () => {
     const admission = new SerialAdmission(2);
     let release!: () => void;

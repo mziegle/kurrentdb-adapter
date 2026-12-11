@@ -294,6 +294,7 @@ test('does not replay transient work when abort acknowledgement is unverified', 
   } as unknown as ClientSession;
   const startSession = jest.fn(() => session);
   let calls = 0;
+
   const apply = (value: string, received: ClientSession): Promise<string> => {
     expect(received).toBe(session);
     calls++;

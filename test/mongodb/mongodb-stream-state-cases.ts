@@ -60,6 +60,7 @@ export function runMongoStreamStateCases(
       jsonEvent({ type: 'old-three', data: {} }),
     ]);
     await client.setStreamMetadata(stream, { truncateBefore: 2 });
+
     const read = async () => {
       const types: string[] = [];
 
@@ -520,6 +521,7 @@ export function runMongoStreamStateCases(
     const stream = 'mongo-unsafe-read';
 
     await client.appendToStream(stream, jsonEvent({ type: 'one', data: {} }));
+
     const read = async () => {
       for await (const _event of client.readStream(stream, {
         fromRevision: 9007199254740993n,

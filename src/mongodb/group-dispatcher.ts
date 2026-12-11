@@ -37,6 +37,7 @@ export class GroupDispatcher<T, R> {
 
     this.queue = new GroupQueue(limits);
   }
+
   enqueue(
     value: T,
     events: number,
@@ -73,6 +74,7 @@ export class GroupDispatcher<T, R> {
 
     const promise = new Promise<R>((resolve, reject) => {
       let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
       const onAbort = () => {
         if (this.queue.cancel(member)) {
           this.pending.get(member)?.cleanup();
@@ -88,6 +90,7 @@ export class GroupDispatcher<T, R> {
           reject(new GroupDispatchError('unknown'));
         }
       };
+
       const cleanup = () => {
         if (deadlineTimer !== undefined) {
           clearTimeout(deadlineTimer);
@@ -95,6 +98,7 @@ export class GroupDispatcher<T, R> {
 
         options.signal?.removeEventListener('abort', onAbort);
       };
+
       const expireIfDue = () => {
         if (
           options.signal?.aborted ||
@@ -112,6 +116,7 @@ export class GroupDispatcher<T, R> {
         expireIfDue,
       });
       options.signal?.addEventListener('abort', onAbort, { once: true });
+
       const schedule = () => {
         if (options.deadline === undefined) {
           return;
@@ -156,6 +161,7 @@ export class GroupDispatcher<T, R> {
 
     return promise;
   }
+
   private clearTimer(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
@@ -163,6 +169,7 @@ export class GroupDispatcher<T, R> {
 
     this.timer = undefined;
   }
+
   private dispatch(): void {
     if (this.running || this.closed) {
       return;
@@ -260,6 +267,7 @@ export class GroupDispatcher<T, R> {
         }
       });
   }
+
   shutdown(timeout: number): Promise<void> {
     if (this.shutdownPromise) {
       return this.shutdownPromise;

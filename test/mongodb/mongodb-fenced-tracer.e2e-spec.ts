@@ -68,6 +68,7 @@ describe('test-only durable fence tracer', () => {
     await b?.close();
     await container?.stop();
   });
+
   it('combines independent admissions with explicit takeover and fenced writes', async () => {
     const db = a.db('fence');
     const old = await acquire(db, null, 0, 'old-queue');
@@ -107,6 +108,7 @@ describe('test-only durable fence tracer', () => {
     ).rejects.toThrow('admission full');
     cancelled.abort();
     await started;
+
     try {
       const next = await acquire(
         b.db('fence'),
@@ -122,6 +124,7 @@ describe('test-only durable fence tracer', () => {
     } finally {
       release();
     }
+
     expect(await firstResult).toBe('fence rejected');
     expect(await skippedResult).toBe('admission cancelled');
     expect(await staleResult).toBe('fence rejected');
@@ -136,6 +139,7 @@ describe('test-only durable fence tracer', () => {
       { name: 'new-2', position: 2 },
     ]);
   });
+
   it('measures competing independent serial queues without replay', async () => {
     const token = await acquire(a.db('fence'), null, 0, 'shared-token');
     const queues = [new SerialAdmission(20), new SerialAdmission(20)];
@@ -180,6 +184,7 @@ describe('test-only durable fence tracer', () => {
       elapsedMs: Math.round(elapsedMs),
     });
   });
+
   it('rejects a paused stale transaction after takeover', async () => {
     const db = a.db('fence');
     const old = await acquire(db, null, 0, 'paused');
@@ -211,6 +216,7 @@ describe('test-only durable fence tracer', () => {
       await db.collection('events').countDocuments({ name: 'paused-event' }),
     ).toBe(0);
   });
+
   it('rejects a transaction with an old server snapshot after takeover', async () => {
     const db = a.db('fence');
     const old = await acquire(db, null, 0, 'snapshot-old');
@@ -237,6 +243,7 @@ describe('test-only durable fence tracer', () => {
       await session.endSession();
     }
   });
+
   it('allows only one concurrent acquisition and never duplicates positions', async () => {
     const outcomes = await Promise.allSettled([
       acquire(a.db('fence'), null, 0, 'a'),
@@ -276,6 +283,7 @@ describe('test-only durable fence tracer', () => {
       stored.map((_, index) => index + 1),
     );
   });
+
   it('invalidates an old owner after a conditional durable takeover', async () => {
     const first = await acquire(a.db('fence'), null, 0, 'old');
 

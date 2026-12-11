@@ -12,6 +12,7 @@ afterEach(() => {
 
 test('shutdown does not close Mongo when admitted work has not drained', async () => {
   jest.useFakeTimers();
+
   try {
     const service = new MongoEventStoreService();
     const admission = new TransactionAdmission(2, 100);
@@ -34,6 +35,7 @@ test('shutdown does not close Mongo when admitted work has not drained', async (
 
 test('shutdown leaves Mongo open while a cancelled scavenge transaction or cleanup is live', async () => {
   jest.useFakeTimers();
+
   try {
     const service = new MongoEventStoreService();
 
@@ -89,6 +91,7 @@ test('shutdown leaves Mongo open while a cancelled scavenge transaction or clean
 
 test('shutdown is bounded when a scavenge cursor stalls and does not close live resources', async () => {
   jest.useFakeTimers();
+
   try {
     const service = new MongoEventStoreService();
 
@@ -145,6 +148,7 @@ test('failed scavenge cursor cleanup never authorizes client closure', async () 
       }),
     }),
   } as never);
+
   try {
     service.startScavenge();
     const shutdown = expect(service.onModuleDestroy()).rejects.toThrow(

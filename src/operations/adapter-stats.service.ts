@@ -55,9 +55,11 @@ export class AdapterStatsService {
     startScavenge: this.createEmptyOperationStats(),
     stopScavenge: this.createEmptyOperationStats(),
   };
+
   private cachedSnapshot:
     | { expiresAt: number; value: AdapterStatsSnapshot }
     | undefined;
+
   private pendingSnapshot: Promise<AdapterStatsSnapshot> | undefined;
 
   constructor(
@@ -326,6 +328,7 @@ export class AdapterStatsService {
     }
 
     this.pendingSnapshot = this.buildSnapshot();
+
     try {
       const snapshot = await this.pendingSnapshot;
 
