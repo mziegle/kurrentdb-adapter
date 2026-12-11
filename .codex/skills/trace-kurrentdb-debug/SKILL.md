@@ -26,8 +26,8 @@ Read [`references/trace-workflow.md`](references/trace-workflow.md) for commands
 Use these commands from the repo root:
 
 ```powershell
-npm run kurrentdb:up
-npm run cli -- trace
+docker compose up -d --wait kurrentdb
+npm --prefix cli run dev -- trace
 ```
 
 Point the client or Navigator to:
@@ -80,14 +80,13 @@ Do not stay in `debug` mode longer than necessary; it is much noisier and better
 Use the CLI wrapper first:
 
 ```powershell
-npm run cli -- trace
-npm run cli -- trace --verbose info
-npm run cli -- trace --verbose debug
-npm run cli -- trace --suppress-http-paths /gossip,/stats
-npm run cli -- trace --no-default-suppressions
+npm --prefix cli run dev -- trace
+npm --prefix cli run dev -- trace --verbose info
+npm --prefix cli run dev -- trace --verbose debug
+npm --prefix cli run dev -- trace --suppress-http-paths /gossip,/stats
+npm --prefix cli run dev -- trace --no-default-suppressions
 ```
 
-`npm run kurrentdb:trace` is now just a convenience alias for the CLI tracer.
 
 ## Repository-Specific Notes
 

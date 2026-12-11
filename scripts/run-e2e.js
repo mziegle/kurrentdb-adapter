@@ -1,56 +1,45 @@
 const { spawnSync } = require('node:child_process');
 
-const mode = process.argv[2];
-const npmCommand =
-  process.platform === 'win32'
-    ? {
-        command: process.env.ComSpec || 'cmd.exe',
-        args: ['/d', '/s', '/c', 'npm run container:build'],
-      }
-    : {
-        command: 'npm',
-        args: ['run', 'container:build'],
-      };
+const inProcess = process.env.E2E_BACKEND === 'dev';
+const image = process.env.ADAPTER_TEST_IMAGE ?? 'kurrentdb-adapter:local';
 
-if (!mode) {
-  console.error('Usage: node scripts/run-e2e.js <e2e|dev> [jest args...]');
-  process.exit(1);
+if (!inProcess && !process.env.ADAPTER_TEST_IMAGE) {
+  const build = spawnSync('docker', ['build', '--tag', image, '.'], {
+    stdio: 'inherit',
+  });
+
+  if (build.error) console.error(build.error);
+  if (build.status !== 0) process.exit(build.status ?? 1);
 }
 
-const jestArgs = process.argv.slice(3);
-
-const backends = mode === 'e2e' ? ['container', 'kurrentdb'] : ['dev'];
+const jestArgs = process.argv.slice(2);
+const backends = inProcess ? ['dev'] : ['container', 'kurrentdb'];
+let exitCode = 0;
 
 for (const backend of backends) {
-  if (backend === 'container') {
-    const buildResult = spawnSync(npmCommand.command, npmCommand.args, {
-      stdio: 'inherit',
-      env: process.env,
-    });
-
-    if ((buildResult.status ?? 1) !== 0) {
-      process.exit(buildResult.status ?? 1);
-    }
-  }
-
+  // Only the shared Streams contract switches targets. Run other suites once.
+  const suiteArgs =
+    backend === 'kurrentdb'
+      ? ['--testRegex', '/streams\\.e2e-spec\\.ts$', '--passWithNoTests']
+      : [];
   const result = spawnSync(
     process.execPath,
     [
       'node_modules/jest/bin/jest.js',
       '--config',
       './test/jest-e2e.json',
+      '--runInBand',
       ...jestArgs,
+      ...suiteArgs,
     ],
     {
       stdio: 'inherit',
-      env: {
-        ...process.env,
-        E2E_BACKEND: backend,
-      },
+      env: { ...process.env, ADAPTER_TEST_IMAGE: image, E2E_BACKEND: backend },
     },
   );
 
-  if ((result.status ?? 1) !== 0) {
-    process.exit(result.status ?? 1);
-  }
+  if (result.error) console.error(result.error);
+  exitCode ||= result.status ?? 1;
 }
+
+process.exitCode = exitCode;

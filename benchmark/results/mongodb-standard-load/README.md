@@ -7,8 +7,8 @@ Eight writers each use a separate official-client connection and stream, with at
 Run from the repository root with Docker available.
 
 ```sh
-npm run build
-npm run cli:build
+npx --no-install nest build
+npm --prefix cli run build
 node benchmark/results/mongodb-standard-load/run.cjs benchmark/results/mongodb-standard-load/result.json
 ```
 

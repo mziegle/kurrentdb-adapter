@@ -1,4 +1,24 @@
 services:
+  adapter:
+    build: .
+    profiles: ['container']
+    environment:
+      POSTGRES_HOST: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:2113:2113'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:2113/health/live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   postgres:
     image: postgres:16-alpine
     container_name: kurrentdb-adapter-postgres

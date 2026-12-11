@@ -10,150 +10,55 @@ User-facing adapter information lives in [README.md](README.md).
 
 - Node.js 24
 - npm
-- Docker Desktop or another supported container runtime for Testcontainers-based e2e runs
+- Docker with Compose for development and Testcontainers-based system tests
 
 ### Install
 
 ```bash
-npm install
+npm ci
+npm ci --prefix cli
 ```
 
-## Local Services
+## Daily Commands
 
-This repo includes a local Postgres stack and a real KurrentDB instance in [docker-compose.yml](docker-compose.yml).
+| Command | What it runs |
+| --- | --- |
+| `npm run dev` | Starts PostgreSQL, MongoDB and KurrentDB with Docker Compose, then runs the adapter in watch mode. |
+| `npm run start` | Builds the adapter image from the working tree and runs it with local PostgreSQL. |
+| `npm test` | Builds the adapter image and runs the Docker-backed system tests, including the shared Streams contract against the adapter and reference KurrentDB. |
+| `npm run unittest` | Runs the adapter and CLI unit tests. |
+| `npm run bench` | Runs the kcli benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
+| `npm run audit` | Runs adapter and CLI ESLint and both npm dependency audits in parallel. The dependency audits query the npm registry. |
 
-Start PostgreSQL:
+Use Ctrl+C to stop the adapter. Run `docker compose down` to stop the
+database containers and keep their volumes.
 
-```bash
-npm run db:up
-```
+Run benchmarks in a second terminal while `npm run dev` is running. Use
+`npm run bench -- --fast` for a shorter run. Set `BENCH_TARGET_CONNECTION_STRING`
+and `BENCH_COMPARE_CONNECTION_STRING` to benchmark other endpoints.
 
-Stop PostgreSQL:
+Pass a Jest file or name filter after `npm test --`. For example,
+`npm test -- proxy-subscription.e2e-spec.ts` runs the proxy suite.
+Set `KURRENTDB_TEST_CONNECTION_STRING` to run the reference contract against
+an existing KurrentDB instance.
+Use `E2E_BACKEND=dev npm test` to run the adapter contract in-process against
+PostgreSQL without building the adapter image.
 
-```bash
-npm run db:down
-```
+## Build and Developer Tools
 
-Start the local KurrentDB instance on `127.0.0.1:2114`:
+Build and run the compiled adapter with `npx --no-install nest build`
+and `node dist/src/main.js`.
 
-```bash
-npm run kurrentdb:up
-```
+Run the repo-local [kcli](cli) with `npm --prefix cli run dev -- ping`.
 
-Start both Postgres and KurrentDB:
-
-```bash
-npm run dev:up
-```
-
-Stop the whole local environment:
-
-```bash
-npm run dev:down
-```
-
-## Running The App
-
-Start in watch mode:
+Regenerate the Nest/ts-proto interfaces and typed gRPC helpers from the
+protobuf sources in `proto/Grpc`.
 
 ```bash
-npm run start:dev
-```
-
-Start Postgres and KurrentDB first, then launch the app in watch mode:
-
-```bash
-npm run start:dev:env
-```
-
-Run the compiled app:
-
-```bash
-npm run build
-npm run start:prod
-```
-
-## Developer CLI
-
-The developer CLI lives in [`cli/`](cli) and should be the default tool for agent-led testing, tracing, debugging, comparison, and benchmark workflows when it covers the task.
-
-Examples:
-
-```bash
-cd cli
-npm install
-npm run dev -- ping
-npm run dev -- test append
-npm run dev -- trace
-npm run dev -- config show
-npm run bench:report
-```
-
-## Testing
-
-The shared contract suite lives in [test/contracts/streams-contract-suite.ts](test/contracts/streams-contract-suite.ts).
-
-`npm run e2e:dev` boots the current app in-process against PostgreSQL in Testcontainers:
-
-```bash
-npm run e2e:dev -- --runInBand
-```
-
-`npm run e2e` runs the contract suite against:
-
-1. the locally built adapter container image
-2. a real KurrentDB target
-
-The `container` pass builds the local adapter image automatically:
-
-```bash
-npm run e2e -- --runInBand
-```
-
-If `KURRENTDB_TEST_CONNECTION_STRING` is set, the KurrentDB pass uses that instance. Otherwise it starts `docker.kurrent.io/kurrent-latest/kurrentdb:latest` in Testcontainers.
-
-### Linting
-
-Before finishing changes, run:
-
-```bash
-npx eslint "src/**/*.ts" "test/**/*.ts"
-```
-
-## Protobuf Generation
-
-The protobuf source files live in `proto/`.
-
-`npm run generate` refreshes:
-
-- Nest/ts-proto server interfaces in `src/interfaces`
-- typed gRPC contract-test helpers in `generated/grpc`
-
-Regenerate them with:
-
-```bash
-npm run generate
-```
-
-## Scripts
-
-```bash
-npm run generate
-npm run build
-npm run container:build
-npm run start:dev
-npm run start:dev:env
-npm run start:prod
-npm run db:up
-npm run db:down
-npm run kurrentdb:up
-npm run dev:up
-npm run dev:down
-npm run lint
-npm run lint:fix
-npm run test
-npm run e2e
-npm run e2e:dev
+npx --no-install protoc --proto_path=./proto/Grpc --ts_proto_out=./src/interfaces \
+  ./proto/Grpc/*.proto --ts_proto_opt=nestJs=true
+npx --no-install proto-loader-gen-types -I proto/Grpc -O generated/grpc \
+  --grpcLib=@grpc/grpc-js --keepCase --longs=Number --defaults --oneofs operations.proto
 ```
 
 ## Current Contract Coverage

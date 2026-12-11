@@ -5,13 +5,13 @@
 1. Start real KurrentDB:
 
 ```powershell
-npm run kurrentdb:up
+docker compose up -d --wait kurrentdb
 ```
 
 2. Start the repo tracer:
 
 ```powershell
-npm run cli -- trace
+npm --prefix cli run dev -- trace
 ```
 
 3. Point the reproducer at the trace proxy:
@@ -72,8 +72,8 @@ node cli/dist/index.js stream append some-stream --type test-event --data 1
 Example:
 
 ```powershell
-npm run cli -- trace --verbose info --suppress-http-paths /gossip,/stats
-npm run cli -- trace --verbose debug --no-default-suppressions
+npm --prefix cli run dev -- trace --verbose info --suppress-http-paths /gossip,/stats
+npm --prefix cli run dev -- trace --verbose debug --no-default-suppressions
 ```
 
 ## Equivalent Environment Variables

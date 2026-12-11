@@ -41,19 +41,13 @@ More scavenging detail is documented in [docs/scavenging.md](docs/scavenging.md)
 
 PostgreSQL is the default. For the experimental MongoDB backend, its configuration, unsafe opt-ins and restrictions, see [MongoDB safety notes](docs/mongodb.md). Experimental group commit is default-off and does not provide production-ready multi-instance operation.
 
-Start the local single-node MongoDB replica set and wait until it is primary:
-
-```bash
-npm run mongodb:up
-```
-
-Then run the adapter against it:
+To use the local single-node MongoDB replica set in development:
 
 ```bash
 EVENT_STORE_BACKEND=mongodb \
 MONGODB_URI='mongodb://localhost:27017/?replicaSet=rs0&directConnection=true' \
 MONGODB_DATABASE=kurrentdb_adapter \
-npm run start:dev
+npm run dev
 ```
 
 The Compose setup persists data in the `mongodb-data` volume. `docker compose
@@ -125,26 +119,34 @@ Logs may contain sensitive data. Trace logging can include request fields and ev
 
 ## Running The Adapter
 
-This repo targets Node.js 24.
-
-Install dependencies:
+Build and run the adapter from the local checkout with PostgreSQL.
 
 ```bash
-npm install
+npm run start
 ```
 
-Run in development:
+Docker Compose builds the adapter image from the working tree and waits for
+the adapter to become healthy at `127.0.0.1:2113`. Run
+`docker compose --profile container down` to stop the stack and keep its volumes.
+
+Development targets Node.js 24.
+
+Start PostgreSQL, MongoDB and KurrentDB in Docker and run the adapter with hot reload.
 
 ```bash
-npm run start:dev
+npm ci
+npm run dev
 ```
 
-Run the compiled app:
+To run the compiled adapter:
 
 ```bash
-npm run build
-npm run start:prod
+npx --no-install nest build
+node dist/src/main.js
 ```
+
+See the [daily development commands](CONTRIBUTING.md#daily-commands) for tests,
+benchmarks and audits.
 
 ## Client Compatibility
 

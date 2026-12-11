@@ -25,18 +25,21 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            cli/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci && npm ci --prefix cli
 
       - name: Lint
-        run: npx eslint "src/**/*.ts" "test/**/*.ts"
+        run: npx eslint "src/**/*.ts" "test/**/*.ts" && npm --prefix cli run lint
 
       - name: Build
-        run: npm run build
+        run: npx --no-install nest build
 
       - name: Run unit tests
-        run: npm test -- --runInBand --passWithNoTests
+        run: npm run unittest
 
       - name: Pull end-to-end test images
         run: |
@@ -53,10 +56,10 @@ jobs:
             done
           done
 
-      - name: Run contract end-to-end tests
+      - name: Run system tests
         env:
           CI: true
-        run: npm run e2e -- --runInBand
+        run: npm test
 
   publish_container:
     if: github.event_name == 'push'

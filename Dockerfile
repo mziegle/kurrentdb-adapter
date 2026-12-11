@@ -10,7 +10,7 @@ WORKDIR /app
 COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
 COPY proto ./proto
-RUN npm run build
+RUN npx --no-install nest build
 
 FROM node:24-bookworm-slim AS production
 WORKDIR /app
