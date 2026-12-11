@@ -35,7 +35,7 @@
 - The Kurrent client converts that into `StreamNotFoundError`.
 
 - Scavenging behavior is subtle and should follow the verified KurrentDB notes in
-  [docs/scavenging.md](c:/Users/User/source/repos/kurrentdb-adapter/docs/scavenging.md).
+  [the architecture guide](doc/architecture.md#retention-and-scavenging).
 - In particular, `$tb`, `$maxCount`, and `$maxAge` hide events from stream reads
   before scavenging, but KurrentDB keeps those records in storage and in `$all`
   until a scavenge runs.

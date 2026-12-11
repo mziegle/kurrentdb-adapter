@@ -52,15 +52,36 @@ The counter is scoped to one adapter database. Every append competes for it even
 
 Named streams use revisions. MongoDB reads stream state, retention policy, and events in one snapshot per read or subscription batch. `$all` queries use majority reads and global positions. A notification wakes the subscriber, which queries from its last cursor. MongoDB change-stream resume tokens stay internal.
 
+Numeric subscription cursors resume after the supplied event. A forward named-stream read includes the supplied revision. After disconnecting, a subscriber resumes from its last safely processed checkpoint.
+
+### Experimental MongoDB group commit
+
+Set both `MONGODB_EXPERIMENTAL_GROUP_COMMIT=true` and `MONGODB_GROUP_COMMIT_ACKNOWLEDGE_SINGLE_ADAPTER=true` to try this mode with one adapter on disposable data. Group commit batches single-event `ANY` appends to distinct non-system streams into one transaction. One active group shares the global counter and one commit. The dispatcher collects for 1 ms and bounds each group to 32 requests or events and 1 MiB of estimated request data.
+
+Group and ordinary mutations share process-local admission in this mode. Before dispatch, cancellation can remove a request. After dispatch, the caller can receive an unknown outcome while MongoDB continues processing. Capacity stays reserved until cleanup is confirmed. Other adapter instances bypass local admission. Mixed-instance experiments returned unknown outcomes for 38–40 of 60 writes. [Group commit tests](../test/mongodb/mongodb-group-app.e2e-spec.ts)
+
 ## 7. Deployment view
 
-The public listener defaults to port 2113 and the internal listener to loopback port 2213. See [configuration and TLS](../README.md#configuration) and [MongoDB setup](../docs/mongodb.md). A single-member MongoDB replica set acknowledges a majority of one. Replication redundancy requires multiple voting data-bearing members.
+### MongoDB setup and listener configuration
+
+The public listener defaults to port 2113 and the internal listener to loopback port 2213. The MongoDB backend is selected with `EVENT_STORE_BACKEND=mongodb` and uses a dedicated database configured through `MONGODB_URI` and `MONGODB_DATABASE`. The defaults are `mongodb://localhost:27017/?replicaSet=rs0` and `kurrentdb_adapter`. The adapter enforces `{ w: "majority", j: true }` and rejects tagged write concerns and numeric `w > 1`. A single-member replica set acknowledges a majority of one. Replication redundancy requires multiple voting data-bearing members. [Listener configuration and TLS](../README.md#configuration)
+
+Before upgrading from a version that created the unique `eventId_1` index, back up the database and stop all old adapter instances. Startup ensures the position and stream-revision indexes before dropping that legacy index. Custom indexes stay in place. Downgrade may require restoring a backup if duplicate event IDs now exist.
+
+### Shutdown
+
+On shutdown, the proxy stops accepting connections and gives existing sockets 10 seconds before closing them and starting application shutdown. Existing HTTP/2 connections can carry streams during the grace period. MongoDB then bounds its wait for tracked work, cleanup and client closure to one second. If closure remains unconfirmed, it sets exit status 1 and continues waiting in the background.
 
 ## 8. Cross-cutting concepts
 
 - Expected revisions implement optimistic concurrency. Client-streaming Append returns wrong expected version in the protocol payload, including revision zero.
-- Soft deletion hides the previous generation from named-stream reads. Tombstoning permanently rejects subsequent writes. Retention also hides events from named-stream reads, while stored events remain in `$all` until scavenging. See [scavenging](../docs/scavenging.md).
-- A started transaction can outlive a client deadline or cancellation. Reconcile an unknown outcome before replaying a write. See [proxy shutdown](../docs/proxy-shutdown.md) and [BatchAppend limits](../docs/batch-append-buffer-limits.md).
+### Retention and scavenging
+
+Soft deletion hides the previous generation from named-stream reads. Tombstoning permanently rejects subsequent writes. Retention rules (`$maxCount`, `$maxAge`, `$tb`) hide events from named-stream reads while they remain in `$all` until scavenging. Scavenging preserves the last event when retention rules alone would empty a stream and can remove superseded metadata events. MongoDB scavenging is off by default. `MONGODB_UNSAFE_ENABLE_SCAVENGE=true` enables permanent deletion in one potentially large transaction per stream using the global writer lock. Stop requests take effect between streams. Completion reporting and cross-instance cancellation are unavailable.
+### BatchAppend limits and retries
+
+- BatchAppend bounds retained work to 64 groups, 10,000 events and 16 MiB of estimated request data per session, plus a 64 MiB process-wide estimate. Incomplete groups expire after 30 seconds. Dispatched work remains charged until response handling and backend cleanup settle. These estimates cover retained requests. Transport buffers and total process memory require separate limits.
+- A started transaction can outlive a client deadline or cancellation. Reconcile unknown outcomes before replaying. MongoDB recognizes an exact single-event `NO_STREAM` retry only while that event remains the stream's sole initial event and the stream has never been soft-deleted. A recognized retry can leave a global position gap.
 
 ## 9. Architecture decisions
 
@@ -71,17 +92,19 @@ The public listener defaults to port 2113 and the internal listener to loopback 
 | Optional group commit | Eligible appends share a transaction and commit round trip | Queueing latency and a shared failure outcome. Local admission cannot coordinate multiple adapters |
 | Shared subscription notifier | One MongoDB change stream per process supports local and remote writes | Wake-ups fan out and sparse filters can repeat scans |
 
-See the [group commit experiment](../docs/mongodb-group-dispatcher.md) and [standard MongoDB load results](../benchmark/results/mongodb-standard-load/README.md).
+See the [standard MongoDB load results](../benchmark/results/mongodb-standard-load/README.md).
 
 ## 10. Quality requirements
 
 - Concurrent writes with the same expected revision must not both advance that stream.
 - A resumed MongoDB `$all` subscriber must see later committed positions in order, even when another adapter wrote them.
-- An acknowledged MongoDB append should survive the primary election scenarios covered by the [failover suite](../test/mongodb/mongodb-failover.e2e-spec.ts). See [readiness checks](../docs/production-readiness-concept.md) for wider validation.
+- An acknowledged MongoDB append should survive a primary election. The [failover suite](../test/mongodb/mongodb-failover.e2e-spec.ts) covers controlled primary pauses. Wider readiness checks include checkpoint recovery, interrupted commits, mixed write contention, and subscription lag under sustained load.
 
 ## 11. Risks and technical debt
 
-MongoDB uses JavaScript safe integers for positions and revisions. General write idempotency, subscription recovery across elections, and complete client parity remain open. Experimental group commit and scavenging are disabled by default. See [MongoDB limitations](../docs/mongodb.md).
+MongoDB limits positions and revisions to JavaScript safe integers. Full `uint64` support needs exact values across protobuf, application arithmetic, storage and queries. The proposed design uses `bigint` and BSON Decimal128, with an offline migration that validates existing data.
+
+General write idempotency, subscription recovery across elections, and complete client parity remain open. MongoDB lacks backward subscriptions, named-stream filters, filter checkpoints, link resolution, metastream deletion, statistics and persistent subscriptions. With `resolveLinks=true`, encountering a link event returns `UNIMPLEMENTED`.
 
 ## 12. Glossary
 

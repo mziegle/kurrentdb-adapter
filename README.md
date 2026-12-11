@@ -19,16 +19,16 @@ Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.
 - `$all` subscriptions
 - `Delete`
 - `Tombstone`
-- scavenging through the partial `Operations` service (MongoDB: disabled by default; see [MongoDB safety notes](docs/mongodb.md))
+- scavenging through the partial `Operations` service (MongoDB: disabled by default; see [MongoDB safety notes](doc/architecture.md#mongodb-setup-and-listener-configuration))
 
 ## Behavior Notes
 
-- The adapter persists events in PostgreSQL by default; the experimental [MongoDB backend](docs/mongodb.md) is opt-in and is not production-ready.
+- The adapter persists events in PostgreSQL by default; the experimental [MongoDB backend](doc/architecture.md#mongodb-setup-and-listener-configuration) is opt-in and is not production-ready.
 - It is compatible with the official `@kurrent/kurrentdb-client` for the currently supported surface.
 - Retention rules affect stream reads immediately, but hidden records can remain visible in `$all` until scavenging runs.
 - The adapter follows the KurrentDB rule that truncation metadata alone does not scavenge a stream down to absolute emptiness.
 
-More scavenging detail is documented in [docs/scavenging.md](docs/scavenging.md).
+More scavenging detail is documented in [retention and scavenging](doc/architecture.md#retention-and-scavenging).
 
 ## Limitations
 
@@ -41,7 +41,7 @@ More scavenging detail is documented in [docs/scavenging.md](docs/scavenging.md)
 
 ## Configuration
 
-PostgreSQL is the default. For the experimental MongoDB backend, its configuration, unsafe opt-ins and restrictions, see [MongoDB safety notes](docs/mongodb.md). Experimental group commit is default-off and does not provide production-ready multi-instance operation.
+PostgreSQL is the default. For the experimental MongoDB backend, its configuration, unsafe opt-ins and restrictions, see [MongoDB safety notes](doc/architecture.md#mongodb-setup-and-listener-configuration). Experimental group commit is default-off and does not provide production-ready multi-instance operation.
 
 To use the local single-node MongoDB replica set in development:
 
@@ -88,7 +88,7 @@ The external listener acts as a lightweight TCP probe proxy in front of that int
 
 `GRPC_MAX_RECEIVE_MESSAGE_BYTES` sets the maximum inbound gRPC message size on the internal server, before protobuf decoding. It defaults to 4,194,304 bytes (4 MiB) and can be lowered to a positive decimal integer; 4 MiB is also the hard maximum. Empty, zero, negative, malformed, and larger values fail startup. This applies per message to all RPCs, not per append or stream. The official Node client's default BatchAppend batch size is 3 MiB; the extra MiB allows protobuf framing overhead, but unusually large individual events or metadata can exceed the cap, and lowering it may require smaller client batches. Rejected streaming writes can have unknown outcomes; do not assume rollback. The client may fail unrelated pending BatchAppend promises on a stream error.
 
-This limit bounds individual received messages, not total process memory, connections, simultaneous RPCs, decompression overhead, or aggregate stream buffering. Deploy connection/rate limits and resource isolation separately; see [BatchAppend buffering limits](docs/batch-append-buffer-limits.md).
+This limit bounds individual received messages, not total process memory, connections, simultaneous RPCs, decompression overhead, or aggregate stream buffering. Deploy connection/rate limits and resource isolation separately; see [BatchAppend buffering limits](doc/architecture.md#batchappend-limits-and-retries).
 
 ### Public proxy connection bounds
 
@@ -98,7 +98,7 @@ This limit bounds individual received messages, not total process memory, connec
 
 These limits apply only to the public proxy. Direct access to `INTERNAL_GRPC_URL` bypasses them completely. Use an external gateway and process supervision for additional connection, rate, and shutdown controls.
 
-On SIGTERM or SIGINT, the proxy stops accepting connections and allows existing connections a fixed 10-second grace period before destroying remaining client and upstream sockets. It does not send HTTP/2 GOAWAY, so existing connections can carry streams during that period. Normal Nest shutdown starts afterwards and is not bounded by the proxy deadline. Forced disconnects interrupt subscriptions; resume from a safely processed checkpoint. An interrupted or unacknowledged write has an unknown outcome and may already have committed; reconcile before retrying according to the application's idempotency rules. See [proxy shutdown](docs/proxy-shutdown.md).
+On SIGTERM or SIGINT, the proxy stops accepting connections and allows existing connections a fixed 10-second grace period before destroying remaining client and upstream sockets. It does not send HTTP/2 GOAWAY, so existing connections can carry streams during that period. Normal Nest shutdown starts afterwards and is not bounded by the proxy deadline. Forced disconnects interrupt subscriptions; resume from a safely processed checkpoint. An interrupted or unacknowledged write has an unknown outcome and may already have committed; reconcile before retrying according to the application's idempotency rules. See [proxy shutdown](doc/architecture.md#shutdown).
 
 ### TLS and deployment
 
@@ -115,7 +115,7 @@ TLS requires version 1.2 or newer. The public listener negotiates HTTP/2 for gRP
 
 Use a hostname in the client connection string that matches the certificate. For a private CA, configure it in the official client with `tlsCaFile`, for example `kurrentdb://adapter.example.internal:2113?tls=true&tlsCaFile=./certs/adapter-ca.pem`. Configure HTTP health checks to use HTTPS on the public listener.
 
-TLS encrypts traffic and lets clients verify the server. Client authentication and authorization require external controls. The adapter's user-management endpoints are stubs. Anyone who can reach either listener can use the adapter's operations, including destructive operations. Bind the public listener to loopback or a private interface, restrict access to trusted workloads, and protect the internal listener from untrusted local processes. Use an authenticated gateway where access control is required. Restrict database connectivity, use database authentication and TLS appropriate to the backend, and manage credentials outside the repository. See the [MongoDB backend limitations](docs/mongodb.md).
+TLS encrypts traffic and lets clients verify the server. Client authentication and authorization require external controls. The adapter's user-management endpoints are stubs. Anyone who can reach either listener can use the adapter's operations, including destructive operations. Bind the public listener to loopback or a private interface, restrict access to trusted workloads, and protect the internal listener from untrusted local processes. Use an authenticated gateway where access control is required. Restrict database connectivity, use database authentication and TLS appropriate to the backend, and manage credentials outside the repository. See the [MongoDB backend limitations](doc/architecture.md#11-risks-and-technical-debt).
 
 Logs may contain sensitive data. Trace logging can include request fields and event metadata. The proxy logs protocol and request metadata, not raw first-chunk previews, and omits unhandled HTTP request targets; other logs can include client-supplied identifiers. Credential-name redaction and metadata allowlisting do not guarantee that secrets are absent. Avoid trace logging with sensitive data, restrict and retain logs appropriately, and do not put secrets in URLs or client-controlled identifiers.
 
