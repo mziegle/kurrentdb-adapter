@@ -17,10 +17,17 @@ const backends = inProcess ? ['dev'] : ['container', 'kurrentdb'];
 let exitCode = 0;
 
 for (const backend of backends) {
-  // Only the shared Streams contract switches targets. Run other suites once.
+  // Scavenging affects the whole database, so use only a disposable reference.
+  const referenceSuites = process.env.KURRENTDB_TEST_CONNECTION_STRING
+    ? 'streams'
+    : '(streams|scavenge)';
   const suiteArgs =
     backend === 'kurrentdb'
-      ? ['--testRegex', '/streams\\.e2e-spec\\.ts$', '--passWithNoTests']
+      ? [
+          '--testRegex',
+          `/${referenceSuites}\\.e2e-spec\\.ts$`,
+          '--passWithNoTests',
+        ]
       : [];
   const result = spawnSync(
     process.execPath,

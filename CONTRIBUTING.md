@@ -42,8 +42,11 @@ and `BENCH_COMPARE_CONNECTION_STRING` to benchmark other endpoints.
 
 Pass a Jest file or name filter after `npm test --`. For example,
 `npm test -- proxy-subscription.e2e-spec.ts` runs the proxy suite.
-Set `KURRENTDB_TEST_CONNECTION_STRING` to run the reference contract against
-an existing KurrentDB instance.
+The Streams and Scavenge contracts also run against a disposable KurrentDB
+container pinned by image digest. Set `KURRENTDB_TEST_CONNECTION_STRING` to run
+the Streams contract against an existing KurrentDB instance. The runner skips
+reference scavenging on an external instance because it affects the entire
+database.
 Use `E2E_BACKEND=dev npm test` to run the adapter contract in-process against
 PostgreSQL without building the adapter image.
 

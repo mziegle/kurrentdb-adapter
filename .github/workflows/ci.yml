@@ -43,7 +43,7 @@ jobs:
 
       - name: Pull end-to-end test images
         run: |
-          for image in mongo:7 postgres:16-alpine docker.kurrent.io/kurrent-latest/kurrentdb:latest; do
+          for image in mongo:7 postgres:16-alpine docker.kurrent.io/kurrent-latest/kurrentdb@sha256:e5c9d59716174a4a47f9d54d6ce45aaaca48114b7ee668135aeb9f16934d74c8; do
             for attempt in 1 2 3; do
               if timeout 90s docker pull "$image"; then
                 break

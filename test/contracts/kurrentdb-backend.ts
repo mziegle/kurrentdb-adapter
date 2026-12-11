@@ -72,7 +72,8 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
 
   const image =
     process.env.KURRENTDB_TEST_IMAGE ??
-    'docker.kurrent.io/kurrent-latest/kurrentdb:latest';
+    // KurrentDB 26.1.1, pinned to the reference image used in CI.
+    'docker.kurrent.io/kurrent-latest/kurrentdb@sha256:e5c9d59716174a4a47f9d54d6ce45aaaca48114b7ee668135aeb9f16934d74c8';
 
   let container: StartedTestContainer;
   let client: KurrentDBClient;
