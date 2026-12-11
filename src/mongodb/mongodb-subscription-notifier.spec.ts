@@ -5,6 +5,12 @@ class FakeChangeStream {
   private readonly changes: Document[] = [];
   private closed = false;
   private wake?: () => void;
+  private failure?: Error;
+
+  fail(error: Error): void {
+    this.failure = error;
+    this.wake?.();
+  }
 
   push(change: Document): void {
     this.changes.push(change);
@@ -29,6 +35,10 @@ class FakeChangeStream {
 
       if (this.closed) {
         return;
+      }
+
+      if (this.failure) {
+        throw this.failure;
       }
 
       const change = this.changes.shift();
@@ -95,6 +105,23 @@ test('does not miss a change that arrives before the waiter is registered', asyn
   await new Promise<void>((resolve) => setImmediate(resolve));
 
   await expect(notifier.waitForChange(observed)).resolves.toBeUndefined();
+  await notifier.close();
+});
+
+test('terminal driver failure also rejects future waiters until the adapter restarts', async () => {
+  const { changeStream, db, watch } = createFixture();
+  const notifier = new MongoSubscriptionNotifier();
+
+  await notifier.start(db);
+  const error = new Error('injected terminal change-stream failure');
+  const waiting = notifier.waitForChange(notifier.observe());
+
+  changeStream.fail(error);
+  await expect(waiting).rejects.toBe(error);
+  await notifier.start(db);
+  expect(watch).toHaveBeenCalledTimes(1);
+  await expect(notifier.waitForChange(notifier.observe())).rejects.toBe(error);
+  await expect(notifier.waitForChange(notifier.observe())).rejects.toBe(error);
   await notifier.close();
 });
 

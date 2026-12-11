@@ -116,9 +116,7 @@ export abstract class MongoEventStoreLifecycle {
 
     try {
       await this.subscriptionNotifier.start(
-        this.infrastructure
-          .getClient()
-          .db(this.infrastructure.getDatabaseName()),
+        this.infrastructure.getSubscriptionDatabase(),
       );
     } catch (error) {
       await this.infrastructure.close();
@@ -150,7 +148,9 @@ export abstract class MongoEventStoreLifecycle {
     const drained = Promise.all([
       groups,
       admission,
-      this.subscriptionNotifier.close(),
+      this.subscriptionNotifier
+        .close()
+        .then(() => this.infrastructure.closeSubscriptionClient()),
       ...this.liveOrdinary,
       ...this.liveReads,
       ...tasks,

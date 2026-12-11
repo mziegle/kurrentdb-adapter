@@ -1,11 +1,12 @@
-import { MongoClient, MongoServerError } from 'mongodb';
+import { Db, MongoClient, MongoServerError } from 'mongodb';
 
 /** Connection and index initialization for the future MongoDB event store. */
 export class MongoInfrastructureService {
   private readonly client: MongoClient;
+  private subscriptionClient?: MongoClient;
 
   constructor(
-    uri: string,
+    private readonly uri: string,
     private readonly databaseName: string,
   ) {
     // A numeric or tagged policy may be stronger than majority. Refuse to
@@ -73,7 +74,28 @@ export class MongoInfrastructureService {
     return this.databaseName;
   }
 
+  getSubscriptionDatabase(): Db {
+    // ChangeStream.close() can wait for getMore and killCursors on a lost
+    // member. Bound its local driver work without imposing socket timeouts
+    // on transactional reads/writes. This client owns only the wake-up stream.
+    this.subscriptionClient ??= new MongoClient(this.uri, {
+      connectTimeoutMS: 2000,
+      socketTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 20_000,
+      waitQueueTimeoutMS: 2000,
+    });
+
+    return this.subscriptionClient.db(this.databaseName);
+  }
+
   async close(): Promise<void> {
+    await this.closeSubscriptionClient();
     await this.client.close();
+  }
+
+  async closeSubscriptionClient(): Promise<void> {
+    // Independent of write admission: only the notifier owns work here. Its
+    // consume/close must settle first. This does not confirm a server-side kill.
+    await this.subscriptionClient?.close();
   }
 }
