@@ -386,7 +386,7 @@ describe('MongoDB backend through the official client', () => {
       const paused = new Promise<void>((resolve) => (observed = resolve));
       const resume = new Promise<void>((resolve) => (release = resolve));
       let intercepted = false;
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const findOne = Collection.prototype.findOne;
       const stateSpy = jest
         .spyOn(Collection.prototype, 'findOne')
@@ -411,7 +411,7 @@ describe('MongoDB backend through the official client', () => {
 
           return result;
         });
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const cursorNext = FindCursor.prototype.next;
       const cursorSpy = jest
         .spyOn(FindCursor.prototype, 'next')
@@ -734,7 +734,7 @@ describe('MongoDB backend through the official client', () => {
       let observed!: () => void;
       const paused = new Promise<void>((resolve) => (observed = resolve));
       const resume = new Promise<void>((resolve) => (release = resolve));
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const original = Collection.prototype.findOne;
       let intercepted = false;
       const spy = jest

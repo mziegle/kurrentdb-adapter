@@ -172,7 +172,7 @@ test('stopping a scavenge aborts the cursor operation', async () => {
   const cursor = {
     close: jest.fn().mockResolvedValue(undefined),
     // The blocked iterator deliberately produces no documents.
-    // eslint-disable-next-line require-yield
+    // oxlint-disable-next-line require-yield
     async *[Symbol.asyncIterator]() {
       await new Promise<void>((resolve) => {
         signal?.addEventListener('abort', () => resolve(), { once: true });

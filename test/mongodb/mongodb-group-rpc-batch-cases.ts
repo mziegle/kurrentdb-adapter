@@ -120,7 +120,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atCommit = new Promise<void>((resolve) => (entered = resolve));
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const originalCommit = ClientSession.prototype.commitTransaction;
     const commit = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')
@@ -193,7 +193,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atCommit = new Promise<void>((resolve) => (entered = resolve));
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const originalCommit = ClientSession.prototype.commitTransaction;
     const commit = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')
@@ -266,7 +266,7 @@ export function runGroupRpcBatchCases(getFixture: () => GroupRpcFixture): void {
 
   it('rejects each uncertain correlation without retrying committed writes', async () => {
     observedOutcomes.length = 0;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const originalCommit = ClientSession.prototype.commitTransaction;
     const spy = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')

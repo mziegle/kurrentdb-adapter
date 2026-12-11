@@ -281,7 +281,7 @@ describe('test-only Mongo group RPC bridge', () => {
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atCommit = new Promise<void>((resolve) => (entered = resolve));
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = ClientSession.prototype.commitTransaction;
     const commit = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')
@@ -424,7 +424,7 @@ describe('test-only Mongo group RPC bridge', () => {
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const atCommit = new Promise<void>((resolve) => (entered = resolve));
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = ClientSession.prototype.commitTransaction;
     const commit = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')
@@ -669,7 +669,7 @@ describe('test-only Mongo group RPC bridge', () => {
 
         return originalTombstone(request);
       });
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const originalCommit = ClientSession.prototype.commitTransaction;
     const commit = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')

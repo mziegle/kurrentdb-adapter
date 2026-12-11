@@ -554,14 +554,12 @@ export class MongoEventStoreService
                 ? undefined
                 : toNumber(options.revision);
 
-            if (
-              !(
-                options.any !== undefined ||
-                (options.noStream !== undefined && current === null) ||
-                (options.streamExists !== undefined && current !== null) ||
-                (expected !== undefined && expected === current)
-              )
-            ) {
+            if (!(
+              options.any !== undefined ||
+              (options.noStream !== undefined && current === null) ||
+              (options.streamExists !== undefined && current !== null) ||
+              (expected !== undefined && expected === current)
+            )) {
               throw this.protocol.createWrongExpectedVersionError(
                 streamName,
                 expected,
@@ -663,14 +661,12 @@ export class MongoEventStoreService
                 ? undefined
                 : toNumber(options.revision);
 
-            if (
-              !(
-                options.any !== undefined ||
-                (options.noStream !== undefined && current === null) ||
-                (options.streamExists !== undefined && current !== null) ||
-                (expected !== undefined && expected === current)
-              )
-            ) {
+            if (!(
+              options.any !== undefined ||
+              (options.noStream !== undefined && current === null) ||
+              (options.streamExists !== undefined && current !== null) ||
+              (expected !== undefined && expected === current)
+            )) {
               throw this.protocol.createWrongExpectedVersionError(
                 streamName,
                 expected,

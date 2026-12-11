@@ -6,14 +6,12 @@ export function getAppendMismatch(
   current: number | null,
   expected: number | undefined,
 ): AppendResp | undefined {
-  if (
-    !(
-      options.any !== undefined ||
-      (options.noStream !== undefined && current === null) ||
-      (options.streamExists !== undefined && current !== null) ||
-      (expected !== undefined && expected === current)
-    )
-  ) {
+  if (!(
+    options.any !== undefined ||
+    (options.noStream !== undefined && current === null) ||
+    (options.streamExists !== undefined && current !== null) ||
+    (expected !== undefined && expected === current)
+  )) {
     return {
       wrongExpectedVersion: {
         currentRevision:

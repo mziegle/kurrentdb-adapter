@@ -46,7 +46,7 @@
 
 - Run e2e tests with Docker/Testcontainers available.
 - Inside this environment, `npm test` needs access to Docker outside the sandbox.
-- Any code change should leave the repo lint-clean. Before finishing, run `npx eslint "src/**/*.ts" "test/**/*.ts"` and fix violations in touched code.
+- Any code change should leave the repo lint-clean. Before finishing, run `npm run lint` and `npm run lint:security` and fix violations in touched code.
 - Use only the official `@kurrent/kurrentdb-client` in tests and support code by default.
 - Do not add raw gRPC/protobuf client calls, hand-built protocol requests, or direct low-level `Streams` RPC usage unless the user explicitly approves that exception first.
 

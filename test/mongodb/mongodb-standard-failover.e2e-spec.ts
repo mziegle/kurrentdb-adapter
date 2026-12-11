@@ -178,7 +178,7 @@ describe('MongoDB standard write path across replica-set elections', () => {
       });
 
       const session = mongo.startSession();
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const commit = ClientSession.prototype.commitTransaction;
 
       jest
@@ -297,7 +297,7 @@ describe('MongoDB standard write path across replica-set elections', () => {
       // Override one real transaction to set up the otherwise unreachable
       // rollback candidate. The adapter's ordinary write concern stays intact.
       const session = mongo.startSession();
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const start = ClientSession.prototype.startTransaction;
 
       jest
@@ -407,12 +407,10 @@ describe('MongoDB standard write path across replica-set elections', () => {
 
           lastProbeError = undefined;
         } catch (error) {
-          if (
-            !(
-              error instanceof MongoNetworkError ||
-              error instanceof MongoServerSelectionError
-            )
-          ) {
+          if (!(
+            error instanceof MongoNetworkError ||
+            error instanceof MongoServerSelectionError
+          )) {
             throw error;
           }
 

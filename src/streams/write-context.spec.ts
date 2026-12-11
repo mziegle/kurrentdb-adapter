@@ -58,12 +58,12 @@ describe('write context from gRPC streams', () => {
 
     Object.defineProperty(service, 'groupDispatcher', { value: dispatcher });
     let observed!: BatchAppendSession;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = BatchAppendSession.prototype.onData;
     const spy = jest
       .spyOn(BatchAppendSession.prototype, 'onData')
       .mockImplementation(function (this: BatchAppendSession, message) {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        // oxlint-disable-next-line typescript/no-this-alias
         observed = this;
         original.call(this, message);
       });
@@ -132,12 +132,12 @@ describe('write context from gRPC streams', () => {
       }),
     } as never);
     let observed!: BatchAppendSession;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = BatchAppendSession.prototype.onData;
     const spy = jest
       .spyOn(BatchAppendSession.prototype, 'onData')
       .mockImplementation(function (this: BatchAppendSession, message) {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        // oxlint-disable-next-line typescript/no-this-alias
         observed = this;
         original.call(this, message);
       });

@@ -29,9 +29,22 @@ npm ci --prefix cli
 | `npm run unittest` | Runs the adapter and CLI unit tests. |
 | `npm run bench` | Runs the kcli benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
 | `npm run lint:file-size` | Checks the 5,500-token limit per code file using `o200k_base`. |
-| `npm run audit` | Runs the file-size check, adapter and CLI ESLint, and both npm dependency audits in parallel. The dependency audits query the npm registry. |
+| `npm run format` | Formats the adapter TypeScript sources and tests with Oxfmt. Add `-- --check` to check formatting. |
+| `npm run lint` | Checks adapter formatting with Oxfmt and lints the adapter and CLI with Oxlint. |
+| `npm run lint:security` | Runs the open-source `eslint-plugin-security` checks in Oxlint over adapter, CLI, test, and script sources. |
+| `npm run audit` | Runs the file-size check, lint, source security lint, and both npm dependency audits in parallel. The dependency audits query the npm registry. |
 
 CI checks the full text of TypeScript, JavaScript, and Protobuf files and Dockerfiles. The token count includes comments, and the check covers tracked files and unignored new files.
+
+Oxfmt formats adapter source and tests with LF line endings. Oxlint runs the
+standard and type-aware rules and loads the repository's whitespace rules and
+Stylistic through its JavaScript plugin interface. npm records ESLint as a
+Stylistic peer in the lockfile. The project omits peer-only packages at install
+time so the ESLint engine is absent from the lint environment.
+
+Security lint errors fail CI. Dynamic file paths and regular expressions are
+reported as review warnings because the rules cannot determine whether those
+values come from trusted sources.
 
 Use Ctrl+C to stop the adapter. Run `docker compose down` to stop the
 database containers and keep their volumes.

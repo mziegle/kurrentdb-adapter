@@ -653,7 +653,7 @@ describe('Mongo group commit through AppModule', () => {
 
   it('reports a lost grouped commit acknowledgement as unknown without replay', async () => {
     const { app, client, mongo } = await start(true);
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = ClientSession.prototype.commitTransaction;
     const spy = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')

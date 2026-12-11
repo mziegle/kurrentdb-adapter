@@ -404,7 +404,7 @@ export abstract class MongoEventStoreLifecycle {
           settled = true;
           clear();
           // Preserve protocol errors, including non-Error driver rejections.
-          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           reject(error);
         },
       );

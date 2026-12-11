@@ -196,7 +196,7 @@ export function runMongoStreamStateCases(
     const paused = new Promise<void>((resolve) => (observed = resolve));
     const resume = new Promise<void>((resolve) => (release = resolve));
     // Preserve the receiver when invoking the intercepted MongoDB method.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = Collection.prototype.findOne;
     let intercepted = false;
     const spy = jest
@@ -254,7 +254,7 @@ export function runMongoStreamStateCases(
     const paused = new Promise<void>((resolve) => (observed = resolve));
     const resume = new Promise<void>((resolve) => (release = resolve));
     // Preserve the receiver when invoking the intercepted MongoDB method.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = Collection.prototype.findOne;
     let intercepted = false;
     const spy = jest

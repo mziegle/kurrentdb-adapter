@@ -1,7 +1,7 @@
 import { BatchAppendReq } from '../interfaces/streams';
 import { BatchAppendSession } from './batch-append-session';
 import * as sizing from '../mongodb/request-size';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 import Long = require('long');
 import {
   correlationKey,

@@ -354,7 +354,7 @@ it('bounds queued upstream writes while a loopback reader is stalled', async () 
     {} as AdapterStatsService,
   );
   // Preserve the native method while observing real loopback socket queues.
-  // eslint-disable-next-line @typescript-eslint/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const original = Socket.prototype.write;
   let peak = 0;
   const spy = jest
@@ -416,7 +416,7 @@ it('preserves a large upstream response through a stalled client and half-close'
     {} as AdapterStatsService,
   );
   const port = (proxy.address() as AddressInfo).port;
-  // eslint-disable-next-line @typescript-eslint/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const original = Socket.prototype.write;
   let peak = 0;
   const spy = jest

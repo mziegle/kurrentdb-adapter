@@ -3,13 +3,8 @@ const { spawn } = require('node:child_process');
 const auditOptions = ['audit', '--fetch-retries=0', '--fetch-timeout=10000'];
 const checks = [
   ['Code file size', 'scripts/check-file-size.mjs'],
-  [
-    'Adapter ESLint',
-    'node_modules/eslint/bin/eslint.js',
-    'src/**/*.ts',
-    'test/**/*.ts',
-  ],
-  ['CLI ESLint', process.env.npm_execpath, '--prefix', 'cli', 'run', 'lint'],
+  ['Adapter and CLI lint', process.env.npm_execpath, 'run', 'lint'],
+  ['Source security lint', process.env.npm_execpath, 'run', 'lint:security'],
   ['Adapter npm audit', process.env.npm_execpath, ...auditOptions],
   [
     'CLI npm audit',

@@ -1,5 +1,3 @@
-const declarations = ['const', 'let', 'var'];
-const blocks = ['block-like', 'if', 'for', 'while', 'do', 'function', 'class'];
 const testModifiers = new Set([
   'concurrent',
   'each',
@@ -46,7 +44,6 @@ function isTestDeclaration(statement) {
   );
 }
 
-/** @type {import('eslint').Rule.RuleModule} */
 const paddingAroundTests = {
   meta: {
     schema: [],
@@ -112,7 +109,6 @@ const paddingAroundTests = {
   },
 };
 
-/** @type {import('eslint').Rule.RuleModule} */
 const multilineIf = {
   meta: {
     schema: [],
@@ -129,33 +125,24 @@ const multilineIf = {
   },
 };
 
-/** @type {import('eslint').Linter.Config} */
-export const styleConfig = {
-  plugins: {
-    local: {
-      rules: {
-        'multiline-if': multilineIf,
-        'padding-around-tests': paddingAroundTests,
+export default {
+  rules: {
+    'multiline-if': multilineIf,
+    'padding-around-tests': paddingAroundTests,
+    'no-octal': {
+      create(context) {
+        return {
+          Literal(node) {
+            if (typeof node.value === 'number' && /^0\d/u.test(node.raw)) {
+              context.report({
+                node,
+                message:
+                  'Use an explicit base for numbers with a leading zero.',
+              });
+            }
+          },
+        };
       },
     },
-  },
-  rules: {
-    complexity: ['warn', 20],
-    curly: ['error', 'all'],
-    'lines-between-class-members': [
-      'error',
-      'always',
-      { exceptAfterSingleLine: true },
-    ],
-    'local/multiline-if': 'error',
-    'local/padding-around-tests': 'error',
-    'padding-line-between-statements': [
-      'error',
-      { blankLine: 'always', prev: '*', next: 'return' },
-      { blankLine: 'always', prev: declarations, next: '*' },
-      { blankLine: 'any', prev: declarations, next: declarations },
-      { blankLine: 'always', prev: '*', next: blocks },
-      { blankLine: 'always', prev: blocks, next: '*' },
-    ],
   },
 };

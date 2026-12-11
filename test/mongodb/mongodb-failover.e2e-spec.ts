@@ -239,7 +239,7 @@ describe('MongoDB replica-set election through the official client', () => {
     const committed = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    // eslint-disable-next-line @typescript-eslint/unbound-method
+    // oxlint-disable-next-line typescript/unbound-method
     const original = ClientSession.prototype.commitTransaction;
     const spy = jest
       .spyOn(ClientSession.prototype, 'commitTransaction')

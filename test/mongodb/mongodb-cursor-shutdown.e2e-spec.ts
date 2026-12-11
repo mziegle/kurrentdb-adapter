@@ -169,7 +169,7 @@ describe('Mongo cursor cleanup during shutdown', () => {
           await close();
         });
       // Preserve the prototype receiver when invoking the real driver method.
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // oxlint-disable-next-line typescript/unbound-method
       const originalFind = Collection.prototype.find;
       const find = jest
         .spyOn(Collection.prototype, 'find')
