@@ -33,7 +33,7 @@ jobs:
         run: npm ci && npm ci --prefix cli
 
       - name: Lint
-        run: npx eslint "src/**/*.ts" "test/**/*.ts" && npm --prefix cli run lint
+        run: npm run lint:file-size && npx eslint "src/**/*.ts" "test/**/*.ts" && npm --prefix cli run lint
 
       - name: Build
         run: npx --no-install nest build

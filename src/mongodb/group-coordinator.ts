@@ -55,19 +55,7 @@ export async function executeGroup<T, R>(
           attempt = batch.beginAttempt();
         }
 
-        let outcome: 'aborted' | 'unknown' = 'unknown';
-
-        try {
-          outcome = classify(error);
-        } catch {
-          // A broken classifier cannot establish an abort.
-        }
-
-        if (outcome === 'aborted') {
-          batch.abort(attempt);
-        } else {
-          batch.unknown(attempt);
-        }
+        settleFailedAttempt(batch, attempt, error, classify);
       } catch {
         // A stale token or a concurrent shutdown must not change an outcome.
       }
@@ -82,5 +70,26 @@ export async function executeGroup<T, R>(
     } catch {
       // Unknown cleanup state retains accounting and cannot mask an outcome.
     }
+  }
+}
+
+function settleFailedAttempt<T, R>(
+  batch: Batch<T, R>,
+  attempt: number,
+  error: unknown,
+  classify: (error: unknown) => 'aborted' | 'unknown',
+): void {
+  let outcome: 'aborted' | 'unknown' = 'unknown';
+
+  try {
+    outcome = classify(error);
+  } catch {
+    // A broken classifier cannot establish an abort.
+  }
+
+  if (outcome === 'aborted') {
+    batch.abort(attempt);
+  } else {
+    batch.unknown(attempt);
   }
 }

@@ -412,28 +412,6 @@ export async function runProgram(argv: string[]): Promise<void> {
   }
 
   const config = await loadConfig();
-  let stdinCache: string | undefined;
-
-  const readStdinOnce = async (): Promise<string> => {
-    if (stdinCache !== undefined) {
-      return stdinCache;
-    }
-
-    const chunks: Buffer[] = [];
-
-    for await (const chunk of process.stdin) {
-      if (Buffer.isBuffer(chunk)) {
-        chunks.push(chunk);
-        continue;
-      }
-
-      chunks.push(Buffer.from(String(chunk)));
-    }
-
-    stdinCache = Buffer.concat(chunks).toString('utf8').trim();
-
-    return stdinCache;
-  };
 
   if (group === 'ping') {
     validateOptions(parsed.positionals.slice(1), 'ping', [], ['--json']);
@@ -507,7 +485,64 @@ export async function runProgram(argv: string[]): Promise<void> {
     return;
   }
 
-  if (group === 'stream' && action === 'read' && target) {
+  if (group === 'stream' && target && (await runStreamCommand(parsed, config, target))) {
+    return;
+  }
+
+  if (group === 'test' && (await runTestCommand(parsed, config))) {
+    return;
+  }
+
+  if (group === 'config' && action === 'show') {
+    validateOptions(parsed.positionals.slice(2), 'config show', [], ['--json']);
+    printOutput(await inspectConfig(), parsed.json);
+
+    return;
+  }
+
+  if (group === 'tui') {
+    validateOptions(parsed.positionals.slice(1), 'tui', ['--stream']);
+    const stream = requireOption(parsed.positionals, '--stream');
+    const backend = await createBackendClient(config, config.defaultBackend);
+
+    await runTui(backend, stream);
+
+    return;
+  }
+
+  throw new CliError(`Unsupported command: ${parsed.positionals.join(' ')}. Use kcli --help.`, 2);
+}
+
+async function runStreamCommand(
+  parsed: ParsedArgs,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+  target: string,
+): Promise<boolean> {
+  const action = parsed.positionals[1];
+  let stdinCache: string | undefined;
+
+  const readStdinOnce = async (): Promise<string> => {
+    if (stdinCache !== undefined) {
+      return stdinCache;
+    }
+
+    const chunks: Buffer[] = [];
+
+    for await (const chunk of process.stdin) {
+      if (Buffer.isBuffer(chunk)) {
+        chunks.push(chunk);
+        continue;
+      }
+
+      chunks.push(Buffer.from(String(chunk)));
+    }
+
+    stdinCache = Buffer.concat(chunks).toString('utf8').trim();
+
+    return stdinCache;
+  };
+
+  if (action === 'read') {
     validateOptions(
       parsed.positionals.slice(3),
       'stream read',
@@ -524,13 +559,13 @@ export async function runProgram(argv: string[]): Promise<void> {
 
       printOutput(events, parsed.json);
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'stream' && action === 'append' && target) {
+  if (action === 'append') {
     validateOptions(
       parsed.positionals.slice(3),
       'stream append',
@@ -560,13 +595,13 @@ export async function runProgram(argv: string[]): Promise<void> {
 
       printOutput(result, parsed.json);
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'stream' && action === 'tail' && target) {
+  if (action === 'tail') {
     validateOptions(
       parsed.positionals.slice(3),
       'stream tail',
@@ -583,52 +618,61 @@ export async function runProgram(argv: string[]): Promise<void> {
         printOutput(event, parsed.json);
       }
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'test' && action === 'append') {
+  return false;
+}
+
+async function runTestCommand(
+  parsed: ParsedArgs,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+): Promise<boolean> {
+  const action = parsed.positionals[1];
+
+  if (action === 'append') {
     validateOptions(parsed.positionals.slice(2), 'test append', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
 
     try {
       printOutput(await runAppendTest(backend), parsed.json);
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'test' && action === 'read') {
+  if (action === 'read') {
     validateOptions(parsed.positionals.slice(2), 'test read', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
 
     try {
       printOutput(await runReadTest(backend), parsed.json);
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'test' && action === 'subscribe') {
+  if (action === 'subscribe') {
     validateOptions(parsed.positionals.slice(2), 'test subscribe', [], ['--json']);
     const backend = await createBackendClient(config, config.defaultBackend);
 
     try {
       printOutput(await runSubscribeTest(backend), parsed.json);
 
-      return;
+      return true;
     } finally {
       await backend.dispose();
     }
   }
 
-  if (group === 'test' && action === 'compare') {
+  if (action === 'compare') {
     validateOptions(parsed.positionals.slice(2), 'test compare', ['--stream'], ['--json']);
     const stream = requireOption(parsed.positionals, '--stream');
     const reference = await createBackendClient(config, 'reference');
@@ -637,29 +681,12 @@ export async function runProgram(argv: string[]): Promise<void> {
     try {
       printOutput(await runCompareTest(reference, adapter, stream), parsed.json);
 
-      return;
+      return true;
     } finally {
       await reference.dispose();
       await adapter.dispose();
     }
   }
 
-  if (group === 'config' && action === 'show') {
-    validateOptions(parsed.positionals.slice(2), 'config show', [], ['--json']);
-    printOutput(await inspectConfig(), parsed.json);
-
-    return;
-  }
-
-  if (group === 'tui') {
-    validateOptions(parsed.positionals.slice(1), 'tui', ['--stream']);
-    const stream = requireOption(parsed.positionals, '--stream');
-    const backend = await createBackendClient(config, config.defaultBackend);
-
-    await runTui(backend, stream);
-
-    return;
-  }
-
-  throw new CliError(`Unsupported command: ${parsed.positionals.join(' ')}. Use kcli --help.`, 2);
+  return false;
 }

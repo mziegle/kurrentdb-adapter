@@ -28,7 +28,10 @@ npm ci --prefix cli
 | `npm test` | Builds the adapter image and runs the Docker-backed system tests, including the shared Streams contract against the adapter and reference KurrentDB. |
 | `npm run unittest` | Runs the adapter and CLI unit tests. |
 | `npm run bench` | Runs the kcli benchmark scenarios against the local adapter and KurrentDB and writes JSON and HTML reports to `benchmark/local/`. |
-| `npm run audit` | Runs adapter and CLI ESLint and both npm dependency audits in parallel. The dependency audits query the npm registry. |
+| `npm run lint:file-size` | Checks the 5,500-token limit per code file using `o200k_base`. |
+| `npm run audit` | Runs the file-size check, adapter and CLI ESLint, and both npm dependency audits in parallel. The dependency audits query the npm registry. |
+
+CI checks the full text of TypeScript, JavaScript, and Protobuf files and Dockerfiles. The token count includes comments, and the check covers tracked files and unignored new files.
 
 Use Ctrl+C to stop the adapter. Run `docker compose down` to stop the
 database containers and keep their volumes.

@@ -22,6 +22,7 @@ const multilineIf = {
 export const styleConfig = {
   plugins: { local: { rules: { 'multiline-if': multilineIf } } },
   rules: {
+    complexity: ['warn', 20],
     curly: ['error', 'all'],
     'local/multiline-if': 'error',
     'padding-line-between-statements': [

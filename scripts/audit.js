@@ -2,6 +2,7 @@ const { spawn } = require('node:child_process');
 
 const auditOptions = ['audit', '--fetch-retries=0', '--fetch-timeout=10000'];
 const checks = [
+  ['Code file size', 'scripts/check-file-size.mjs'],
   [
     'Adapter ESLint',
     'node_modules/eslint/bin/eslint.js',

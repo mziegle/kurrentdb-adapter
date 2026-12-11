@@ -422,22 +422,7 @@ export class StreamsController {
   ): Promise<void> {
     const operation = this.stats.startOperation('batchAppend');
     const options = requestGroup.find((request) => request.options)?.options;
-    // protobufjs preserves underscores before digits in this legacy field.
-    const absoluteDeadline =
-      options?.deadline21100 ??
-      (
-        options as typeof options & {
-          deadline_21_10_0?: NonNullable<typeof options>['deadline21100'];
-        }
-      )?.deadline_21_10_0;
-    const time = absoluteDeadline ?? options?.deadline;
-    const groupDeadline = time
-      ? (absoluteDeadline ? 0 : startedAt) +
-        Number(time.seconds) * 1000 +
-        // Floor before adding the epoch: floating-point rounding at epoch scale
-        // could otherwise extend a sub-millisecond deadline.
-        Math.floor(Number(time.nanos ?? 0) / 1_000_000)
-      : undefined;
+    const groupDeadline = this.getBatchAppendDeadline(options, startedAt);
     const writeContext = createWriteContext(call, groupDeadline);
 
     writeContext.context.retainUntil = retainUntil;
@@ -463,58 +448,15 @@ export class StreamsController {
       operation.succeeded();
     } catch (error: unknown) {
       operation.failed();
-      const correlationId = requestGroup[0]?.correlationId;
-      const streamIdentifier = options?.streamIdentifier;
+      const response = this.createBatchAppendErrorResponse(
+        error,
+        requestGroup[0]?.correlationId,
+        options,
+        writeContext.context.deadline,
+      );
 
-      if (
-        error instanceof GroupDispatchError &&
-        correlationId &&
-        streamIdentifier?.streamName
-      ) {
-        // The client recognizes Timeout and Unknown, but has no correlated
-        // capacity/cancellation error. Never label a sealed outcome as timeout:
-        // it can still commit after its caller's deadline.
-        await enqueueResponse({
-          correlationId,
-          streamIdentifier,
-          streamPosition: options?.streamPosition,
-          noStream: options?.noStream,
-          any: options?.any,
-          streamExists: options?.streamExists,
-          error:
-            error.code === 'cancelled' &&
-            writeContext.context.deadline !== undefined &&
-            Date.now() >= writeContext.context.deadline
-              ? new PostgresProtocolService().createBatchAppendTimeoutStatus()
-              : new PostgresProtocolService().createBatchAppendUnknownStatus(
-                  error.code === 'capacity' || error.code === 'closed'
-                    ? 'Append was not dispatched.'
-                    : undefined,
-                ),
-        });
-
-        return;
-      }
-
-      if (
-        error instanceof StreamDeletedServiceError &&
-        correlationId &&
-        streamIdentifier?.streamName &&
-        Buffer.from(streamIdentifier.streamName).toString('utf8') ===
-          error.streamName
-      ) {
-        await enqueueResponse({
-          correlationId,
-          streamIdentifier,
-          streamPosition: options?.streamPosition,
-          noStream: options?.noStream,
-          any: options?.any,
-          streamExists: options?.streamExists,
-          error:
-            new PostgresProtocolService().createBatchAppendStreamDeletedStatus(
-              streamIdentifier.streamName,
-            ),
-        });
+      if (response) {
+        await enqueueResponse(response);
 
         return;
       }
@@ -523,6 +465,86 @@ export class StreamsController {
         call.destroy(this.mapServiceError(error));
       }
     }
+  }
+
+  private createBatchAppendErrorResponse(
+    error: unknown,
+    correlationId: BatchAppendReq['correlationId'],
+    options: BatchAppendReq['options'],
+    deadline: number | undefined,
+  ): BatchAppendResp | undefined {
+    const streamIdentifier = options?.streamIdentifier;
+
+    if (!correlationId || !streamIdentifier?.streamName) {
+      return undefined;
+    }
+
+    const responseFields = {
+      correlationId,
+      streamIdentifier,
+      streamPosition: options?.streamPosition,
+      noStream: options?.noStream,
+      any: options?.any,
+      streamExists: options?.streamExists,
+    };
+
+    if (error instanceof GroupDispatchError) {
+      // Only a pre-dispatch cancellation can be reported as a timeout.
+      const protocol = new PostgresProtocolService();
+
+      return {
+        ...responseFields,
+        error:
+          error.code === 'cancelled' &&
+          deadline !== undefined &&
+          Date.now() >= deadline
+            ? protocol.createBatchAppendTimeoutStatus()
+            : protocol.createBatchAppendUnknownStatus(
+                error.code === 'capacity' || error.code === 'closed'
+                  ? 'Append was not dispatched.'
+                  : undefined,
+              ),
+      };
+    }
+
+    if (
+      error instanceof StreamDeletedServiceError &&
+      Buffer.from(streamIdentifier.streamName).toString('utf8') ===
+        error.streamName
+    ) {
+      return {
+        ...responseFields,
+        error:
+          new PostgresProtocolService().createBatchAppendStreamDeletedStatus(
+            streamIdentifier.streamName,
+          ),
+      };
+    }
+
+    return undefined;
+  }
+
+  private getBatchAppendDeadline(
+    options: BatchAppendReq['options'],
+    startedAt: number,
+  ): number | undefined {
+    // protobufjs preserves underscores before digits in this legacy field.
+    const absoluteDeadline =
+      options?.deadline21100 ??
+      (
+        options as typeof options & {
+          deadline_21_10_0?: NonNullable<typeof options>['deadline21100'];
+        }
+      )?.deadline_21_10_0;
+    const time = absoluteDeadline ?? options?.deadline;
+
+    return time
+      ? (absoluteDeadline ? 0 : startedAt) +
+          Number(time.seconds) * 1000 +
+          // Floor before adding the epoch: floating-point rounding at epoch scale
+          // could otherwise extend a sub-millisecond deadline.
+          Math.floor(Number(time.nanos ?? 0) / 1_000_000)
+      : undefined;
   }
 
   private getBatchAppendCorrelationKey(
@@ -579,23 +601,7 @@ export class StreamsController {
         'high' in value &&
         'unsigned' in value
       ) {
-        const { low, high, unsigned } = value;
-
-        if (
-          typeof low !== 'number' ||
-          typeof high !== 'number' ||
-          !Number.isInteger(low) ||
-          !Number.isInteger(high) ||
-          low < -2147483648 ||
-          low > 2147483647 ||
-          high < -2147483648 ||
-          high > 2147483647 ||
-          typeof unsigned !== 'boolean'
-        ) {
-          throw invalid();
-        }
-
-        n = (BigInt(high >>> 0) << 32n) | BigInt(low >>> 0);
+        n = this.getStructuredCorrelationBits(value);
       } else {
         throw invalid();
       }
@@ -611,6 +617,30 @@ export class StreamsController {
       bits(structured.mostSignificantBits) +
       bits(structured.leastSignificantBits)
     );
+  }
+
+  private getStructuredCorrelationBits(value: {
+    low: unknown;
+    high: unknown;
+    unsigned: unknown;
+  }): bigint {
+    const { low, high, unsigned } = value;
+
+    if (
+      typeof low !== 'number' ||
+      typeof high !== 'number' ||
+      !Number.isInteger(low) ||
+      !Number.isInteger(high) ||
+      low < -2147483648 ||
+      low > 2147483647 ||
+      high < -2147483648 ||
+      high > 2147483647 ||
+      typeof unsigned !== 'boolean'
+    ) {
+      throw new Error('Invalid batch append correlation id.');
+    }
+
+    return (BigInt(high >>> 0) << 32n) | BigInt(low >>> 0);
   }
 
   private createRpcException(error: unknown): RpcException {

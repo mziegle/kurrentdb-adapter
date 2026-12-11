@@ -135,33 +135,26 @@ export class BatchAppendSession {
 
       return;
     }
-    const processGroup =
-      this.processGroupBackings.get(correlationKey) ??
-      new Set<ArrayBufferLike>();
+    this.retainProcessFragment(correlationKey, processCharge, processFound);
+    const requestGroup = this.pendingMessages.get(correlationKey) ?? [];
 
-    processBytes += processCharge;
+    this.retainSessionFragment(correlationKey, bytes, found, events);
+    requestGroup.push(message);
+    this.pendingMessages.set(correlationKey, requestGroup);
 
-    for (const backing of processFound) {
-      if (processGroup.has(backing)) {
-        continue;
-      }
-
-      processGroup.add(backing);
-      const count = processBackings.get(backing) ?? 0;
-
-      processBackings.set(backing, count + 1);
-
-      if (count === 0) {
-        processCharge -= backing.byteLength;
-      }
+    if (!message.isFinal) {
+      return;
     }
 
-    this.processGroupBackings.set(correlationKey, processGroup);
-    this.processGroupBytes.set(
-      correlationKey,
-      (this.processGroupBytes.get(correlationKey) ?? 0) + processCharge,
-    );
-    const requestGroup = this.pendingMessages.get(correlationKey) ?? [];
+    this.dispatchGroup(correlationKey, requestGroup);
+  }
+
+  private retainSessionFragment(
+    correlationKey: string,
+    bytes: number,
+    found: Set<ArrayBufferLike>,
+    events: number,
+  ): void {
     const groupBackings =
       this.groupBackings.get(correlationKey) ?? new Set<ArrayBufferLike>();
 
@@ -192,13 +185,45 @@ export class BatchAppendSession {
       correlationKey,
       (this.groupEvents.get(correlationKey) ?? 0) + events,
     );
-    requestGroup.push(message);
-    this.pendingMessages.set(correlationKey, requestGroup);
+  }
 
-    if (!message.isFinal) {
-      return;
+  private retainProcessFragment(
+    correlationKey: string,
+    processCharge: number,
+    processFound: Set<ArrayBufferLike>,
+  ): void {
+    const processGroup =
+      this.processGroupBackings.get(correlationKey) ??
+      new Set<ArrayBufferLike>();
+
+    processBytes += processCharge;
+
+    for (const backing of processFound) {
+      if (processGroup.has(backing)) {
+        continue;
+      }
+
+      processGroup.add(backing);
+      const count = processBackings.get(backing) ?? 0;
+
+      processBackings.set(backing, count + 1);
+
+      if (count === 0) {
+        processCharge -= backing.byteLength;
+      }
     }
 
+    this.processGroupBackings.set(correlationKey, processGroup);
+    this.processGroupBytes.set(
+      correlationKey,
+      (this.processGroupBytes.get(correlationKey) ?? 0) + processCharge,
+    );
+  }
+
+  private dispatchGroup(
+    correlationKey: string,
+    requestGroup: BatchAppendReq[],
+  ): void {
     this.pendingMessages.delete(correlationKey);
     clearTimeout(this.groupTimers.get(correlationKey));
     this.groupTimers.delete(correlationKey);
@@ -392,7 +417,18 @@ export class BatchAppendSession {
       return;
     }
 
-    const response: BatchAppendResp = {
+    const response = this.createCapacityResponse(id, name, options);
+
+    this.releasePendingGroup(key);
+    this.queueCapacityResponse(key, response);
+  }
+
+  private createCapacityResponse(
+    id: NonNullable<BatchAppendReq['correlationId']>,
+    name: Uint8Array,
+    options: BatchAppendReq['options'],
+  ): BatchAppendResp {
+    return {
       correlationId: {
         string: id.string,
         structured: id.structured && {
@@ -409,7 +445,39 @@ export class BatchAppendSession {
         'Append was not dispatched.',
       ),
     };
+  }
 
+  private queueCapacityResponse(key: string, response: BatchAppendResp): void {
+    let responseBytes: number;
+    let keyBytes: number;
+
+    try {
+      keyBytes = requestSize({ key }, MAX_PROCESS_BYTES - processBytes);
+      responseBytes = requestSize(
+        response,
+        MAX_PROCESS_BYTES - processBytes - keyBytes,
+        true,
+      );
+    } catch {
+      this.failCapacity();
+
+      return;
+    }
+    processBytes += keyBytes + responseBytes;
+    this.tombstoneBytes += keyBytes;
+    this.tombstones.add(key);
+    this.pendingRejections++;
+    const entry = {
+      response: response as BatchAppendResp | undefined,
+      bytes: responseBytes,
+      writing: false,
+    };
+
+    this.rejectionEntries.add(entry);
+    this.enqueueRejection(entry);
+  }
+
+  private releasePendingGroup(key: string): void {
     clearTimeout(this.groupTimers.get(key));
     this.groupTimers.delete(key);
     this.groupStartedAt.delete(key);
@@ -439,33 +507,6 @@ export class BatchAppendSession {
 
     this.processGroupBytes.delete(key);
     this.processGroupBackings.delete(key);
-    let responseBytes: number;
-    let keyBytes: number;
-
-    try {
-      keyBytes = requestSize({ key }, MAX_PROCESS_BYTES - processBytes);
-      responseBytes = requestSize(
-        response,
-        MAX_PROCESS_BYTES - processBytes - keyBytes,
-        true,
-      );
-    } catch {
-      this.failCapacity();
-
-      return;
-    }
-    processBytes += keyBytes + responseBytes;
-    this.tombstoneBytes += keyBytes;
-    this.tombstones.add(key);
-    this.pendingRejections++;
-    const entry = {
-      response: response as BatchAppendResp | undefined,
-      bytes: responseBytes,
-      writing: false,
-    };
-
-    this.rejectionEntries.add(entry);
-    this.enqueueRejection(entry);
   }
 
   private releaseRejection(entry: {

@@ -14,7 +14,8 @@
     "test": "node scripts/run-e2e.js",
     "unittest": "npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
-    "audit": "node scripts/audit.js"
+    "audit": "node scripts/audit.js",
+    "lint:file-size": "node scripts/check-file-size.mjs"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.13.4",
@@ -48,6 +49,7 @@
     "eslint-plugin-prettier": "^5.2.2",
     "globals": "^16.0.0",
     "jest": "^29.7.0",
+    "js-tiktoken": "1.0.21",
     "pino-pretty": "^13.1.1",
     "prettier": "^3.5.3",
     "protoc": "^36.2.0",
