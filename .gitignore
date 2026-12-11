@@ -17,8 +17,13 @@ lerna-debug.log*
 
 # Tests
 /coverage
-/benchmark/local/
 /.nyc_output
+
+# Local benchmark output
+/benchmark/local/
+/benchmark/results/*
+!/benchmark/results/mongodb-standard-load/
+/benchmark/serial-admission-evidence/
 
 # IDEs and editors
 /.idea
