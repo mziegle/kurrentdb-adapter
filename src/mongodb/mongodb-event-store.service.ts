@@ -1,6 +1,7 @@
 import {
   canRecognizeInitialAppend,
   getAppendMismatch,
+  matchesExpectedStreamState,
 } from './mongodb-append-expectation';
 import { status } from '@grpc/grpc-js';
 import { Binary, ClientSession, Db, Document } from 'mongodb';
@@ -554,12 +555,7 @@ export class MongoEventStoreService
                 ? undefined
                 : toNumber(options.revision);
 
-            if (!(
-              options.any !== undefined ||
-              (options.noStream !== undefined && current === null) ||
-              (options.streamExists !== undefined && current !== null) ||
-              (expected !== undefined && expected === current)
-            )) {
+            if (!matchesExpectedStreamState(options, current, expected)) {
               throw this.protocol.createWrongExpectedVersionError(
                 streamName,
                 expected,
@@ -661,12 +657,7 @@ export class MongoEventStoreService
                 ? undefined
                 : toNumber(options.revision);
 
-            if (!(
-              options.any !== undefined ||
-              (options.noStream !== undefined && current === null) ||
-              (options.streamExists !== undefined && current !== null) ||
-              (expected !== undefined && expected === current)
-            )) {
+            if (!matchesExpectedStreamState(options, current, expected)) {
               throw this.protocol.createWrongExpectedVersionError(
                 streamName,
                 expected,

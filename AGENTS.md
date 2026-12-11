@@ -14,6 +14,11 @@
 - Persistence is backed by PostgreSQL in [src/postgres-event-store.service.ts](c:/Users/User/source/repos/kurrentdb-adapter/src/postgres-event-store.service.ts).
 - E2E coverage is in [test/streams.e2e-spec.ts](c:/Users/User/source/repos/kurrentdb-adapter/test/streams.e2e-spec.ts) and uses Testcontainers with Docker.
 
+## Readable conditions
+
+- Extract compound business conditions into named helpers, especially when a guard negates several alternatives. Name the helper for the decision it makes, such as `matchesExpectedStreamState`.
+- Use early returns or simple checks inside the helper. Reuse it wherever the same decision applies.
+
 ## Important implementation lessons
 
 - Do not assume numeric protobuf fields arrive as plain numbers.
