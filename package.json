@@ -10,17 +10,19 @@
   },
   "scripts": {
     "dev": "docker compose up -d --wait && nest start --watch",
-    "start": "docker compose up -d --build --wait adapter",
+    "start": "docker compose -p kurrentdb-soak -f docker-compose.soak.yml -f docker-compose.monitoring.yml up -d --build --wait",
+    "start:legacy": "docker compose up -d --build --wait adapter",
     "test": "node scripts/run-e2e.js",
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.mjs",
-    "unittest": "npm --prefix cli test && jest --runInBand",
+    "test:lab": "node --test test-lab/*.test.mjs orchestrator/*.test.mjs",
+    "unittest": "npm run test:lab && npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
     "audit": "node scripts/audit.js",
     "format": "oxfmt \"src/**/*.ts\" \"test/**/*.ts\"",
     "lint": "npm run lint:adapter && npm --prefix cli run lint",
     "lint:adapter": "npm run format -- --check && oxlint -c .oxlintrc.json src test",
-    "lint:security": "oxlint -c oxlint.security.json src test cli/src cli/test scripts",
+    "lint:security": "oxlint -c oxlint.security.json src test cli/src cli/test scripts test-lab orchestrator",
     "lint:file-size": "node scripts/check-file-size.mjs"
   },
   "dependencies": {

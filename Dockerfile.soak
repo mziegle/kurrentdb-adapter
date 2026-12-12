@@ -1,0 +1,12 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production
+ARG LAB_BUILD_REVISION=unrecorded
+ENV LAB_BUILD_REVISION=$LAB_BUILD_REVISION
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY --chown=node:node test-lab ./test-lab
+RUN mkdir /artifacts && chown node:node /artifacts
+USER node
+EXPOSE 8080
+CMD ["node", "test-lab/server.mjs"]

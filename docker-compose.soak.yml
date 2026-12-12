@@ -1,0 +1,113 @@
+# Isolated lab only. No existing development services or external volumes.
+x-client: &client
+  image: kurrentdb-soak-client:local
+  build:
+    context: .
+    dockerfile: Dockerfile.soak
+    args:
+      LAB_BUILD_REVISION: ${LAB_BUILD_REVISION:-unrecorded}
+  init: true
+  pids_limit: 128
+  mem_limit: 384m
+  cpus: 1.0
+  stop_grace_period: 30s
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  read_only: true
+  tmpfs: ['/tmp:size=16m,mode=1777']
+  volumes: ['artifacts:/artifacts']
+  networks: [lab, control]
+  depends_on:
+    toxiproxy:
+      condition: service_started
+    adapter:
+      condition: service_healthy
+  healthcheck:
+    test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 3s
+    timeout: 2s
+    retries: 20
+  logging:
+    driver: json-file
+    options: {max-size: 5m, max-file: '2'}
+
+services:
+  mongodb:
+    image: mongo:7.0.31
+    command: [mongod, --replSet, rs0, --bind_ip_all]
+    networks: [lab]
+    volumes: ['mongodb-data:/data/db']
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"try { if (db.hello().isWritablePrimary) quit(0); rs.initiate({_id:'rs0',members:[{_id:0,host:'mongodb:27017'}]}); quit(1) } catch(e) {quit(1)}\""]
+      interval: 2s
+      timeout: 5s
+      retries: 40
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '2'}
+  adapter:
+    build: .
+    init: true
+    networks: [lab]
+    environment:
+      EVENT_STORE_BACKEND: mongodb
+      MONGODB_URI: 'mongodb://mongodb:27017/?replicaSet=rs0&w=majority&journal=true'
+      MONGODB_DATABASE: soak
+      MONGODB_EXPERIMENTAL_GROUP_COMMIT: 'false'
+      LOG_LEVEL: warn
+    depends_on:
+      mongodb: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:2113/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '2'}
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: [-host=0.0.0.0, -config=/config/proxies.json]
+    volumes: ['./test-lab/proxies.json:/config/proxies.json:ro']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    networks: [lab]
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '2'}
+  client-1:
+    <<: *client
+    environment: {CLIENT_ID: client-1, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2311:8080']
+  client-2:
+    <<: *client
+    environment: {CLIENT_ID: client-2, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2312:8080']
+  client-3:
+    <<: *client
+    environment: {CLIENT_ID: client-3, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2313:8080']
+  client-4:
+    <<: *client
+    environment: {CLIENT_ID: client-4, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2314:8080']
+  client-5:
+    <<: *client
+    environment: {CLIENT_ID: client-5, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2315:8080']
+  client-6:
+    <<: *client
+    environment: {CLIENT_ID: client-6, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2316:8080']
+  chaos:
+    <<: *client
+    environment: {CLIENT_ID: chaos, LAB_CONFIG: '${LAB_CONFIG:-default}'}
+    ports: ['127.0.0.1:2317:8080']
+
+networks:
+  control: {}
+  lab:
+    internal: true
+volumes:
+  artifacts:
+  mongodb-data:

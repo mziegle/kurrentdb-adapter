@@ -1,0 +1,12 @@
+{
+  "extends": ["../oxlint.security.json"],
+  "options": { "typeAware": false },
+  "categories": { "correctness": "error" },
+  "env": { "node": true, "browser": true, "builtin": true },
+  "rules": {
+    "curly": ["error", "all"],
+    "no-eval": "error",
+    "no-new-func": "error",
+    "no-unused-vars": "error"
+  }
+}

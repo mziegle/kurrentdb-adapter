@@ -1,0 +1,85 @@
+{
+  "title": "Steuerbares Last- und Chaos-Testlabor",
+  "status": "Implementiert und kurz abgenommen; kein Dauerlast- oder HA-Nachweis",
+  "requirements": [
+    {
+      "id": "LAB-01",
+      "requirement": "npm run start startet die gesamte Testumgebung.",
+      "acceptance": "Compose startet Datenbank, Adapter, Proxy, sechs Clients, Orchestrator mit Grafana und Prometheus gesund; es startet keine Last."
+    },
+    {
+      "id": "LAB-02",
+      "requirement": "Sechs identische Client-Container sind standardmäßig idle und über REST steuerbar.",
+      "acceptance": "Alle sechs melden idle; Start und Stop betreffen nur ausgewählte Clients; paralleler Zweitstart wird abgewiesen."
+    },
+    {
+      "id": "LAB-03",
+      "requirement": "Konfigurierbare Profile für Lesen, Schreiben, Bursts, Mischlast und Subscription-Beobachtung.",
+      "acceptance": "Jedes angebotene Profil führt echte Operationen aus und liefert abgegrenzte Metriken und persistente Ergebnisse."
+    },
+    {
+      "id": "LAB-04",
+      "requirement": "Chaos ist standardmäßig inaktiv, gezielt steuerbar und auf das Testnetz beschränkt.",
+      "acceptance": "Explizite Netzwerkstörung wird protokolliert, wirkt auf Testverkehr und wird bei Stop wieder aufgehoben; kein privilegierter Host-Zugriff."
+    },
+    {
+      "id": "LAB-05",
+      "requirement": "Ein Orchestrator-Container bündelt Bedienoberfläche und Grafana.",
+      "acceptance": "UI startet und stoppt Tests über reale REST-Aufrufe; Grafana zeigt gescrapte statt erfundene Daten; fehlende Daten bleiben erkennbar."
+    },
+    {
+      "id": "LAB-06",
+      "requirement": "Testausgänge unterscheiden Fehler, unklare Commits, Abbrüche und verifizierte Ergebnisse.",
+      "acceptance": "Unvollständige Läufe und ungeklärte Schreibausgänge ergeben keinen falschen Erfolgsstatus; Readback-Abweichungen bleiben auffindbar."
+    },
+    {
+      "id": "LAB-07",
+      "requirement": "Ein Dauertest startet ausschließlich nach bewusster Bedienung.",
+      "acceptance": "Start, Neustart und Wiederherstellung der Umgebung starten keine Last automatisch; Dauer und Zielprofile sind vor Run-Beginn festgelegt."
+    }
+  ],
+  "steps": [
+    {
+      "id": 1,
+      "title": "Portable Burst-Benchmarks abschließen, prüfen und separat committen",
+      "status": "abgeschlossen; 1f4d1e6 auf origin/master verifiziert"
+    },
+    {
+      "id": 2,
+      "title": "REST-Clients und Profile implementieren und isoliert prüfen",
+      "status": "abgeschlossen; REST-Profile und 16 Lab-Tests bestanden"
+    },
+    {
+      "id": 3,
+      "title": "Nicht privilegierte Netzwerk-Chaos-Steuerung prüfen",
+      "status": "abgeschlossen; echte Netzwerkstörungen und bestätigte Wiederherstellung geprüft"
+    },
+    {
+      "id": 4,
+      "title": "Orchestrator-UI, Grafana und Prometheus integrieren",
+      "status": "abgeschlossen; UI, HTTPS-Zugriff, Grafana und Prometheus geprüft"
+    },
+    {
+      "id": 5,
+      "title": "npm-run-start-Vertrag und gemeinsamen Compose-Smoke prüfen",
+      "status": "abgeschlossen; npm run start und sechs unterschiedliche Profile bis natürlichem Abschluss geprüft"
+    },
+    {
+      "id": 6,
+      "title": "Unabhängiger Review und Ergebnisübergabe; Dauertest nur nach Freigabe",
+      "status": "abgeschlossen; unabhängige Nachreviews bestanden, kein Dauertest gestartet"
+    }
+  ],
+  "limits": [
+    "Keine Garantie, jede mögliche Auffälligkeit zu erkennen. Überprüfte Invarianten und Lücken werden dokumentiert.",
+    "Erste Chaos-Abnahme umfasst Netzwerkfehler; Prozess-Kills, Datenträgerfehler und Primärwechsel sind nicht implizit abgenommen.",
+    "Keine Produktionsfreigabe durch bestandenen lokalen Smoke-Test.",
+    "Keine automatischen Langläufe oder neuen Pushes des Testlabors ohne passende Freigabe."
+  ],
+  "verification": {
+    "offline": "36 Lab-/Orchestrator-Tests, 31 CLI-Tests und 240 Adapter-Unit-Tests bestanden.",
+    "gates": "Build, Lint, Security-Lint einschließlich neuer Verzeichnisse, Dateigrößen- und Diff-Prüfung bestanden.",
+    "live": "Sechs Clients mit unterschiedlichen Profilen und 60 Sekunden Last; alle PASS nach natürlichem Abschluss und Readback. Tatsächliche Latenzstörung beobachtet und expliziter Stop mit bestätigter Proxy-Wiederherstellung geprüft.",
+    "limits": "Kurze lokale Abnahme, kein Dauerlast-, HA- oder Produktionsnachweis. Historische Ergebnisse werden nicht rückwirkend als bestanden markiert."
+  }
+}

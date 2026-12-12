@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "clients": ["client-1:8080", "client-2:8080", "client-3:8080", "client-4:8080", "client-5:8080", "client-6:8080"],
+  "chaos": "chaos:8080",
+  "defaultState": "idle",
+  "GET /status": {"clientId": "client-1", "state": "idle|running|stopping", "runId": "optional", "profile": {}, "metrics": {}, "result": null},
+  "GET /profile": "Current selected profile options",
+  "POST /profile": {"name": "read-heavy|write-heavy|burst|mixed|subscriptions", "durationSeconds": 120, "seed": 42, "timeoutMs": 2000, "maxBatches": 10000, "parameters": {"readPercent": 50, "batchEvents": 8, "payloadBytes": 1024, "streams": 4, "concurrency": 2, "pauseMs": 50, "burstEvents": 0, "burstEveryMs": 43200000}},
+  "POST /start": {"runId": "required-unique-safe-1-to-48-chars", "name": "mixed", "durationSeconds": 120},
+  "POST /start response": {"status": 202, "body": {"clientId": "client-1", "runId": "example", "state": "running"}},
+  "POST /stop": {"body": {}, "response": "200 after drain and verification; result may be INCOMPLETE/DEGRADED"},
+  "GET /metrics": "Prometheus text, cumulative since API process startup",
+  "chaos POST /start": {"runId": "required-unique-safe-id", "name": "mixed", "durationSeconds": 120},
+  "chaosBehavior": "Explicit start only; deterministic baseline/latency/timeout/disable/recovery schedule; same envelope, profile workload parameters ignored; API stop restores proxy and verifies readback.",
+  "errors": {"400": "invalid fields or bounds", "409": "busy or reused runId", "415": "requires application/json without Origin"},
+  "security": "Internal services; loopback host ports only. No auth, trusted local users only. Forwarding gateway must remove Origin after enforcing its own same-origin policy."
+}

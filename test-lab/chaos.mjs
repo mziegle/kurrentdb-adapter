@@ -1,0 +1,35 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { cleanup, apply } from './proxy.mjs';
+import { schedule, loadConfig } from './config.mjs';
+import { artifacts } from './artifacts.mjs';
+export async function chaos(o, signal, metrics) {
+ const journal = artifacts(o); const start = Date.now();
+ const config = { ...loadConfig(), durationSeconds: o.durationSeconds, seed: o.seed };
+ const windows = schedule(config); let restored = false; let failed = false;
+ const waitUntil = async time => { while (!signal.aborted && Date.now() < time) await sleep(Math.min(100, time - Date.now())); };
+ const log = r => journal.log(r);
+ try {
+  await cleanup(); restored = true;
+  log({ kind: 'schedule', windows, startedAt: new Date(start).toISOString(), phases: { baselineEndMs: config.baselineSeconds * 1000, recoveryStartMs: (config.durationSeconds - config.recoverySeconds) * 1000, finishMs: config.durationSeconds * 1000 } });
+  for (const window of windows) {
+   await waitUntil(start + window.startMs); if (signal.aborted) break;
+   restored = false;
+   try {
+    await apply(window.type); metrics.active = window.type; metrics.action(window.type, 'applied');
+    log({ kind: 'fault-applied', fault: window.type });
+    await waitUntil(start + window.endMs);
+   } finally {
+    await cleanup(); metrics.active = null; metrics.action(window.type, 'restored'); restored = true;
+    log({ kind: 'fault-restored', fault: window.type });
+   }
+  }
+  await waitUntil(start + config.durationSeconds * 1000);
+ } catch {
+  failed = true; if (metrics.active) metrics.action(metrics.active, 'failed'); log({ kind: 'fault-operation-failed' });
+ } finally {
+  try { await cleanup(); metrics.active = null; restored = true; log({ kind: 'cleanup-verified' }); }
+  catch { restored = false; failed = true; log({ kind: 'cleanup-unconfirmed' }); }
+ }
+ const result = { verdict: failed || !restored ? 'INCOMPLETE' : signal.aborted ? 'STOPPED' : 'PASS', restored, stopped: signal.aborted, windows, artifacts: `${o.clientId}/${o.runId}` };
+ journal.finish(result); return result;
+}

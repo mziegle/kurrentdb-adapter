@@ -1,0 +1,16 @@
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS node-runtime
+FROM grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+USER root
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime /usr/lib/libstdc++.so.6* /usr/lib/
+COPY --from=node-runtime /usr/lib/libgcc_s.so.1 /usr/lib/
+RUN mkdir -p /app /var/lib/orchestrator && chown -R 472:0 /app /var/lib/orchestrator /var/lib/grafana
+COPY --chown=472:0 orchestrator/ /app/orchestrator/
+COPY --chown=472:0 monitoring/grafana.ini /etc/grafana/grafana.ini
+COPY --chown=472:0 monitoring/provisioning/ /etc/grafana/provisioning/
+COPY --chown=472:0 monitoring/dashboards/ /etc/grafana/dashboards/
+USER 472:0
+WORKDIR /app
+EXPOSE 3000
+ENTRYPOINT ["/usr/local/bin/node", "/app/orchestrator/bootstrap.mjs"]
+HEALTHCHECK --interval=10s --timeout=4s --start-period=60s --retries=6 CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

@@ -119,19 +119,41 @@ TLS encrypts traffic and lets clients verify the server. Client authentication a
 
 Logs may contain sensitive data. Trace logging can include request fields and event metadata. The proxy logs protocol and request metadata, not raw first-chunk previews, and omits unhandled HTTP request targets; other logs can include client-supplied identifiers. Credential-name redaction and metadata allowlisting do not guarantee that secrets are absent. Avoid trace logging with sensitive data, restrict and retain logs appropriately, and do not put secrets in URLs or client-controlled identifiers.
 
-## Running The Adapter
+## Running The Test Laboratory
 
-Build and run the adapter from the local checkout with PostgreSQL.
+Development and test tooling target Node.js 24. Start the isolated MongoDB test
+laboratory, six identical idle REST clients, explicit network-chaos controller,
+and the orchestrator containing the control UI and Grafana:
 
 ```bash
 npm run start
 ```
 
-Docker Compose builds the adapter image from the working tree and waits for
-the adapter to become healthy at `127.0.0.1:2113`. Run
-`docker compose --profile container down` to stop the stack and keep its volumes.
+Open `http://localhost:3000`. Startup does **not** start load or chaos. Select
+profiles independently per client, then explicitly start a coordinated test.
+Prometheus and test artifacts use named volumes; missing or incomplete results
+are not successful tests. See [the soak laboratory](doc/soak-testing.md) and
+[orchestrator and monitoring](doc/orchestrator-monitoring.md) for REST controls,
+trusted-network access, retention, fault coverage, and limitations.
 
-Development targets Node.js 24.
+Stop this laboratory without deleting its volumes:
+
+```bash
+docker compose -p kurrentdb-soak -f docker-compose.soak.yml -f docker-compose.monitoring.yml down
+```
+
+The laboratory uses a single-node MongoDB replica set; this does not change the
+adapter's PostgreSQL default or establish production readiness. To use the
+previous PostgreSQL adapter-only Compose workflow instead:
+
+```bash
+npm run start:legacy
+```
+
+This builds the adapter and waits for `127.0.0.1:2113` to become healthy. Stop that
+separate development stack with `docker compose --profile container down`.
+
+## Running The Adapter In Development
 
 Start PostgreSQL, MongoDB and KurrentDB in Docker and run the adapter with hot reload.
 

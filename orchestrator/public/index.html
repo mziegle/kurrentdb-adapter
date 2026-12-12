@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KurrentDB · Testlabor</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <span class="eyebrow">KURRENTDB ADAPTER</span>
+        <h1>Testlabor</h1>
+      </div>
+      <nav aria-label="Bereiche">
+        <a href="#betrieb">Betrieb</a
+        ><a
+          href="/grafana/d/lab/teslabor?orgId=1"
+          target="_blank"
+          rel="noopener"
+          >Grafana öffnen ↗</a
+        >
+      </nav>
+    </header>
+    <main>
+      <section id="betrieb">
+        <div class="sectionhead">
+          <h2>Clients steuern</h2>
+          <span id="updated" role="status">Status wird geladen …</span>
+        </div>
+        <p class="muted">
+          Keine automatische Last. Start erfolgt nur auf Anforderung. Maximal
+          ein koordinierter Lauf; Stop eines beteiligten Clients beendet den
+          gesamten Lauf.
+        </p>
+        <div id="error" role="alert" hidden></div>
+        <form id="settings">
+          <label
+            >Chaos-Profil<select id="profile">
+              <option value="mixed">Gemischt</option>
+              <option value="read-heavy">Leseintensiv</option>
+              <option value="write-heavy">Schreibintensiv</option>
+              <option value="burst">Lastspitzen</option>
+              <option value="subscriptions">Abonnements</option>
+            </select></label
+          ><label
+            >Gemeinsame Dauer (Sekunden)<input
+              id="duration"
+              type="number"
+              min="60"
+              max="3600"
+              value="120"
+              required /></label
+          ><label
+            >Batchgröße<select id="batch">
+              <option value="large">≈ 1 MiB (15 × 64 KiB + Hülle)</option>
+              <option value="small">Klein (8 × 1 KiB)</option>
+            </select></label
+          ><button type="submit" id="start-selected">Auswahl starten</button
+          ><button type="button" id="stop-all" class="danger">
+            Alle stoppen
+          </button>
+        </form>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    id="select-all"
+                    aria-label="Alle Clients auswählen"
+                    checked
+                  />
+                </th>
+                <th>Client</th>
+                <th>Zustand</th>
+                <th>Profil für nächsten Start</th>
+                <th>Aktiv / zuletzt gemeldet</th>
+                <th>Lauf</th>
+                <th>Aktionen</th>
+              </tr>
+            </thead>
+            <tbody id="clients"></tbody>
+          </table>
+        </div>
+        <div class="sectionhead">
+          <h2>Koordinierte Läufe</h2>
+          <span class="muted">Letzte 50 · persistiert</span>
+        </div>
+        <div id="runs">Noch keine Laufdaten geladen.</div>
+      </section>
+      <section class="chaos">
+        <div>
+          <h2>Chaos</h2>
+          <p>
+            Standard: aus. Netzwerkfehler können laufende Tests beeinträchtigen.
+            Separat starten und stoppen.
+          </p>
+          <strong id="chaos-state">Zustand unbekannt</strong>
+        </div>
+        <div>
+          <label class="confirm"
+            ><input type="checkbox" id="chaos-confirm" />Fehler absichtlich
+            aktivieren</label
+          ><button id="chaos-start" class="danger" disabled>
+            Chaos starten</button
+          ><button id="chaos-stop">Chaos stoppen</button>
+        </div>
+      </section>
+      <section>
+        <div class="sectionhead">
+          <h2>Monitoring</h2>
+          <a
+            href="/grafana/d/lab/teslabor?orgId=1"
+            target="_blank"
+            rel="noopener"
+            >In neuem Tab öffnen ↗</a
+          >
+        </div>
+        <p class="muted">
+          Echte Prometheus-Daten. Fehlende Messwerte bedeuten „No data“, nicht
+          fehlerfrei. Idle ist ein gültiger Ausgangszustand.
+        </p>
+        <iframe
+          title="Grafana Testlabor Dashboard"
+          src="/grafana/d/lab/teslabor?orgId=1&amp;kiosk"
+          loading="lazy"
+        ></iframe>
+      </section>
+    </main>
+    <footer>
+      Nur lokaler Betrieb · keine Authentifizierung · kein automatischer
+      Wiederanlauf
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,260 @@
+:root {
+  color-scheme: dark;
+  --bg: #111718;
+  --surface: #1a2224;
+  --ink: #ecf0ee;
+  --muted: #a8b7b4;
+  --border: #3a4949;
+  --accent: #a7e1ca;
+  --danger: #ffb5a8;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    15px/1.5 'Segoe UI',
+    Arial,
+    sans-serif;
+}
+header,
+main,
+footer {
+  max-width: 1440px;
+  margin: auto;
+  padding: 24px 32px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  margin: 3px 0;
+}
+h2 {
+  font-size: 19px;
+  margin: 0;
+}
+.eyebrow {
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 0.13em;
+  color: var(--muted);
+}
+nav {
+  display: flex;
+  gap: 24px;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 4px;
+}
+section {
+  margin-bottom: 32px;
+}
+.sectionhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin: 8px 0;
+}
+.muted,
+#updated,
+footer {
+  color: var(--muted);
+  font-size: 13px;
+}
+form {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 0;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+input,
+select,
+button {
+  font: inherit;
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 8px 12px;
+}
+input[type='number'] {
+  width: 140px;
+}
+input[type='checkbox'] {
+  width: 22px;
+  min-height: 22px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+button {
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+button[type='submit'] {
+  background: var(--accent);
+  color: #11251d;
+  border-color: var(--accent);
+}
+button.danger {
+  color: var(--danger);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.tablewrap {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+th {
+  text-align: left;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+th,
+td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+td:first-child {
+  width: 40px;
+}
+td code {
+  font-size: 12px;
+}
+td button + button {
+  margin-left: 8px;
+}
+.state {
+  display: inline-block;
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.run {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.run code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.run small {
+  color: var(--muted);
+}
+.chaos {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.chaos p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 8px 0;
+}
+.confirm {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 12px;
+}
+#error {
+  padding: 14px;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  margin: 12px 0;
+  white-space: pre-wrap;
+}
+iframe {
+  width: 100%;
+  height: 1000px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+footer {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  padding-bottom: 24px;
+}
+@media (max-width: 700px) {
+  header,
+  main,
+  footer {
+    padding: 18px 14px;
+  }
+  header {
+    align-items: flex-start;
+  }
+  nav {
+    gap: 12px;
+    flex-direction: column;
+    font-size: 13px;
+  }
+  .sectionhead {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  form label {
+    flex: 1;
+    min-width: 145px;
+  }
+  form input,
+  form select {
+    width: 100%;
+  }
+  form button {
+    flex: 1;
+  }
+  .chaos {
+    flex-direction: column;
+    padding: 14px;
+  }
+  .run {
+    gap: 8px;
+  }
+  iframe {
+    height: 850px;
+  }
+}

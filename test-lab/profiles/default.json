@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "durationSeconds": 120,
+  "baselineSeconds": 20,
+  "recoverySeconds": 30,
+  "seed": 42,
+  "timeoutMs": 2000,
+  "maxBatches": 10000,
+  "logBudgetBytes": 33554432,
+  "profiles": {
+    "read-heavy": {
+      "readPercent": 95,
+      "batchEvents": 4,
+      "payloadBytes": 1024,
+      "streams": 4,
+      "concurrency": 2,
+      "pauseMs": 50,
+      "burstEvents": 0,
+      "burstEveryMs": 43200000
+    },
+    "write-heavy": {
+      "readPercent": 5,
+      "batchEvents": 900,
+      "payloadBytes": 1024,
+      "streams": 4,
+      "concurrency": 2,
+      "pauseMs": 50,
+      "burstEvents": 0,
+      "burstEveryMs": 43200000
+    },
+    "burst": {
+      "readPercent": 10,
+      "batchEvents": 900,
+      "payloadBytes": 1024,
+      "streams": 4,
+      "concurrency": 2,
+      "pauseMs": 50,
+      "burstEvents": 100000,
+      "burstEveryMs": 43200000
+    },
+    "mixed": {
+      "readPercent": 50,
+      "batchEvents": 8,
+      "payloadBytes": 1024,
+      "streams": 4,
+      "concurrency": 2,
+      "pauseMs": 50,
+      "burstEvents": 0,
+      "burstEveryMs": 43200000
+    }
+  }
+}

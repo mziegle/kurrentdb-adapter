@@ -1,0 +1,65 @@
+services:
+  orchestrator:
+    networks: [control]
+    build:
+      context: .
+      dockerfile: Dockerfile.orchestrator
+    init: true
+    restart: "no"
+    ports:
+      - "127.0.0.1:${LAB_UI_PORT:-3000}:3000"
+    volumes:
+      - orchestrator-state:/var/lib/orchestrator
+      - grafana-data:/var/lib/grafana
+    environment:
+      ORCHESTRATOR_STATE_DIR: /var/lib/orchestrator
+      ORCHESTRATOR_PUBLIC_ORIGIN: ${ORCHESTRATOR_PUBLIC_ORIGIN:-}
+      GF_SERVER_ROOT_URL: ${ORCHESTRATOR_PUBLIC_ORIGIN:-http://localhost:3000}/grafana/
+      GOMAXPROCS: "2"
+      NODE_OPTIONS: --v8-pool-size=2
+      UV_THREADPOOL_SIZE: "2"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 256
+    mem_limit: 768m
+    cpus: 1.0
+    stop_grace_period: 330s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "2"}
+  prometheus:
+    networks: [control]
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${LAB_METRICS_RETENTION:-24h}
+      - --storage.tsdb.retention.size=${LAB_METRICS_RETENTION_SIZE:-512MB}
+      - --no-web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    expose: ["9090"]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "2"}
+networks:
+  control: {}
+volumes:
+  orchestrator-state:
+  grafana-data:
+  prometheus-data:
