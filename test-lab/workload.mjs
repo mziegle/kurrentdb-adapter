@@ -1,9 +1,17 @@
 import { KurrentDBClient, jsonEvent, START, NO_STREAM, WrongExpectedVersionError, StreamNotFoundError, DeadlineExceededError, TimeoutError } from '@kurrent/kurrentdb-client';
+import * as sdk from '@kurrent/kurrentdb-client';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { body, eventId, checkEvent, verdict, revision, verifyCount } from './invariants.mjs';
 import { random } from './config.mjs';
 import { artifacts } from './artifacts.mjs';
 
+const diagnosticNames = new Set(['Error', 'TypeError', 'RangeError', ...Object.keys(sdk).filter(name => name.endsWith('Error'))]);
+// No messages, event data, arbitrary error properties or remote targets.
+export function errorDiagnostic(error) {
+ const name = error?.constructor?.name;
+ const errorType = typeof name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(name) ? name : 'Error';
+ return { errorType, ...(diagnosticNames.has(error?.name) ? { errorName: error.name } : {}), ...(Number.isInteger(error?.code) && error.code >= 0 && error.code <= 16 ? { errorCode: error.code } : {}) };
+}
 export async function bounded(promise, ms) {
  let timer;
  try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Operation deadline')), ms); })]); }
@@ -13,8 +21,8 @@ export async function workload(o, signal, metrics) {
  const journal = artifacts(o);
  const start = Date.now(); const end = start + o.durationSeconds * 1000;
  const client = KurrentDBClient.connectionString('esdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000');
- const streams = Array.from({ length: o.parameters.streams }, (_, index) => ({ index, name: `lab-${o.clientId}-${o.runId}-${index}`, ackEnd: -1, attemptedEnd: -1, fenced: false }));
- const m = { complete: false, verified: false, anomalies: 0, unknown: 0, rejected: 0, reads: 0, ackEvents: 0, batches: 0, readErrors: 0, errorsOutsideChaos: 0, subscriptionEvents: 0, subscriptionDuplicates: 0, subscriptionReconnects: 0, burstRequestedEvents: 0, burstAcknowledgedEvents: 0 };
+ const streams = Array.from({ length: o.parameters.streams }, (_, index) => ({ index, name: `lab-${o.clientId}-${o.runId}-${index}`, ackEnd: -1, observedEnd: -1, attemptedEnd: -1, fenced: false, pending: null, inFlight: 0, retryAt: 0, backoffMs: 100 }));
+ const m = { complete: false, verified: false, anomalies: 0, unknown: 0, resolvedPresent: 0, resolvedAbsent: 0, recoveryConflicts: 0, reconciliationReads: 0, rejected: 0, reads: 0, ackEvents: 0, batches: 0, readErrors: 0, unclassifiedReadErrors: 0, subscriptionEvents: 0, subscriptionDuplicates: 0, subscriptionReconnects: 0, burstRequestedEvents: 0, burstAcknowledgedEvents: 0, burstResolvedEvents: 0 };
  let halted = false; let budgetHit = false; let sub; let observerStop = false; let checkpoint = -1n;
  const report = () => ({ ...m, elapsedSeconds: (Date.now() - start) / 1000 });
  let progressPending = false; let lastProgress = 0;
@@ -24,29 +32,84 @@ export async function workload(o, signal, metrics) {
   process.send({ type: 'progress', metrics: report() }, () => { progressPending = false; });
  };
  const log = r => { journal.log(r); progress(); };
- async function append(stream, count) {
+ // Credit a reserved logical range exactly once, independently of ACK revisions.
+ function fulfillBurst(burst, count, resolved = false) {
+  if (!burst) return;
+  burst.remaining -= count; burst.pending -= count;
+  if (resolved) m.burstResolvedEvents += count;
+  else m.burstAcknowledgedEvents += count;
+ }
+ async function append(stream, count, recovery = false, burst = null) {
+  if (signal.aborted || halted || Date.now() >= end || stream.inFlight >= 2) return;
   if (m.batches >= o.maxBatches) { budgetHit = true; return; }
-  const from = stream.ackEnd + 1; const to = from + count - 1;
-  m.batches++; stream.attemptedEnd = to;
+  const from = stream.observedEnd + 1; const to = from + count - 1;
+  const batch = ++m.batches; const recoveryOf = recovery ? stream.pending.batch : undefined; stream.attemptedEnd = to;
   const events = Array.from({ length: count }, (_, n) => jsonEvent({ id: eventId(o, stream.index, from + n), type: 'SoakEvent', data: body(o, stream.index, from + n) }));
   const bytes = Buffer.byteLength(JSON.stringify(events));
   if (bytes > 1048576) throw new Error('Serialized append exceeds 1 MiB');
-  log({ kind: 'attempt', batch: m.batches, streamIndex: stream.index, from, to, bytes });
+  if (recovery) burst = stream.pending.burst;
+  else if (burst) burst.pending += count;
+  log({ kind: 'attempt', batch, recoveryOf, burstLane: burst?.lane, streamIndex: stream.index, from, to, bytes });
   const before = Date.now();
   try {
-   const ack = await bounded(client.appendToStream(stream.name, events, { streamState: from === 0 ? NO_STREAM : BigInt(from - 1), deadline: o.timeoutMs }), o.timeoutMs + 500);
-   if (revision(ack.nextExpectedRevision) !== BigInt(to)) { m.anomalies++; metrics.mismatches++; }
-   stream.ackEnd = to; m.ackEvents += count;
+   stream.inFlight++;
+   const operation = Promise.resolve().then(() => client.appendToStream(stream.name, events, { streamState: from === 0 ? NO_STREAM : BigInt(from - 1), deadline: o.timeoutMs }));
+   operation.then(() => { stream.inFlight--; }, () => { stream.inFlight--; });
+   const ack = await bounded(operation, o.timeoutMs + 500);
+   if (revision(ack.nextExpectedRevision) !== BigInt(to)) { m.anomalies++; metrics.mismatches++; halted = true; return; }
+   stream.ackEnd = to; stream.observedEnd = to;
+   if (recovery) { metrics.add('appends', 'resolved_absent'); metrics.add('events', 'resolved_absent', count); m.resolvedAbsent++; stream.pending = null; stream.fenced = false; stream.backoffMs = 100; }
+   fulfillBurst(burst, count);
+   m.ackEvents += count;
    metrics.add('events', 'confirmed', count); metrics.add('appends', 'confirmed'); metrics.bytes += bytes;
-   log({ kind: 'ack', streamIndex: stream.index, from, to, revision: String(ack.nextExpectedRevision) });
+   log({ kind: 'ack', batch, recoveryOf, streamIndex: stream.index, from, to, revision: String(ack.nextExpectedRevision) });
   } catch (error) {
    const rejected = error instanceof WrongExpectedVersionError;
-   stream.fenced = true; halted = true;
-   if (rejected) { m.rejected++; m.anomalies++; metrics.add('events', 'rejected', count); metrics.add('appends', 'rejected'); }
+   stream.fenced = true; if (rejected && !recovery) halted = true;
+   else if (!recovery) stream.pending = { from, to, batch, burst };
+   if (rejected) { if (recovery) { m.recoveryConflicts++; metrics.add('appends', 'recovery_conflict'); } else { m.rejected++; m.anomalies++; } metrics.add('events', 'rejected', count); metrics.add('appends', 'rejected'); }
    else { m.unknown++; metrics.add('events', 'unknown', count); metrics.add('appends', 'unknown'); }
-   // Never retry an append after an uncertain result, and never call it rollback.
-   log({ kind: rejected ? 'rejected' : 'unknown', streamIndex: stream.index, from, to });
+   // Quarantine this stream only. Reconcile before any further admission.
+   log({ kind: rejected ? (recovery ? 'recovery-conflict' : 'rejected') : 'unknown', batch, recoveryOf, streamIndex: stream.index, from, to, phase: recovery ? 'recovery-append' : 'append', ...errorDiagnostic(error) });
   } finally { metrics.observe((Date.now() - before) / 1000); }
+ }
+ async function reconcile(stream) {
+  const pending = stream.pending;
+  if (!pending || Date.now() < stream.retryAt) return;
+  stream.retryAt = Date.now() + stream.backoffMs;
+  stream.backoffMs = Math.min(2000, stream.backoffMs * 2);
+  let count = 0;
+  const from = Math.max(0, pending.from - 1);
+  try {
+   m.reconciliationReads++;
+   try {
+    for await (const resolved of client.readStream(stream.name, { fromRevision: BigInt(from), maxCount: pending.to - from + 2, deadline: o.timeoutMs })) {
+     let valid = false;
+     try { valid = checkEvent(resolved.event, o, stream, from + count); } catch { /* Invalid revision is contradictory data, not transport failure. */ }
+     if (!valid) throw new Error('Reconciliation identity mismatch');
+     count++;
+    }
+   } catch (error) { if (!(error instanceof StreamNotFoundError) || pending.from !== 0) throw error; }
+   const anchor = pending.from - from;
+   if (count === pending.to - from + 1) {
+    stream.observedEnd = pending.to; stream.pending = null; stream.fenced = false; stream.backoffMs = 100;
+    fulfillBurst(pending.burst, pending.to - pending.from + 1, true);
+    m.resolvedPresent++; metrics.add('appends', 'resolved_present'); metrics.add('events', 'resolved_present', pending.to - pending.from + 1);
+    log({ kind: 'resolved-present', batch: pending.batch, streamIndex: stream.index, from: pending.from, to: pending.to });
+   } else if (count === anchor) {
+    // Absence is a snapshot, NOT rollback evidence. The exact same range and
+    // expected revision compete atomically with a possibly delayed original.
+    log({ kind: 'absent-observed', batch: pending.batch, streamIndex: stream.index, from: pending.from, to: pending.to });
+    await append(stream, pending.to - pending.from + 1, true);
+   } else {
+    m.anomalies++; metrics.mismatches++; halted = true;
+    log({ kind: 'reconciliation-contradiction', batch: pending.batch, streamIndex: stream.index, count });
+   }
+  } catch (error) {
+   if (error.message === 'Reconciliation identity mismatch') { m.anomalies++; metrics.mismatches++; halted = true; }
+   else { m.readErrors++; m.unclassifiedReadErrors++; metrics.readErrors++; }
+   log({ kind: halted ? 'reconciliation-contradiction' : 'reconciliation-unavailable', batch: pending.batch, streamIndex: stream.index, phase: 'reconciliation', from, maxCount: pending.to - from + 2, readCount: count, ...errorDiagnostic(error) });
+  }
  }
  async function read(stream, final = false) {
   let ordinal = 0;
@@ -87,17 +150,18 @@ export async function workload(o, signal, metrics) {
   for (const stream of streams) { if (signal.aborted || halted) break; await append(stream, 1); }
   if (o.name === 'subscriptions' && !halted) observer = observe();
   await Promise.all(Array.from({ length: o.parameters.concurrency }, async (_, lane) => {
-   const rng = random(o.seed + lane); const owned = streams.filter(s => s.index % o.parameters.concurrency === lane); let cursor = 0; let burstRemaining = 0; let nextBurst = 0;
+   const rng = random(o.seed + lane); const owned = streams.filter(s => s.index % o.parameters.concurrency === lane); let cursor = 0; let burst = null; let nextBurst = 0;
    while (!signal.aborted && !halted && !budgetHit && Date.now() < end) {
     const stream = owned[cursor++ % owned.length];
-    if (o.name === 'burst' && Date.now() >= nextBurst && !burstRemaining) { burstRemaining = Math.floor(o.parameters.burstEvents / o.parameters.concurrency) + Number(lane < o.parameters.burstEvents % o.parameters.concurrency); nextBurst = Date.now() + o.parameters.burstEveryMs; m.burstRequestedEvents += burstRemaining; log({ kind: 'burst-start', lane, events: burstRemaining }); }
-    if (burstRemaining || rng() * 100 >= o.parameters.readPercent) {
-     const count = burstRemaining ? Math.min(burstRemaining, o.parameters.batchEvents) : o.parameters.batchEvents;
-     const beforeAck = stream.ackEnd; await append(stream, count);
-     if (burstRemaining && stream.ackEnd === beforeAck + count) { burstRemaining = Math.max(0, burstRemaining - count); m.burstAcknowledgedEvents += count; }
+    if (stream.pending) { await reconcile(stream); await sleep(o.parameters.pauseMs); continue; }
+    if (o.name === 'burst' && Date.now() >= nextBurst && !burst?.remaining) { burst = { lane, remaining: Math.floor(o.parameters.burstEvents / o.parameters.concurrency) + Number(lane < o.parameters.burstEvents % o.parameters.concurrency), pending: 0 }; nextBurst = Date.now() + o.parameters.burstEveryMs; m.burstRequestedEvents += burst.remaining; log({ kind: 'burst-start', lane, events: burst.remaining }); }
+    const available = burst ? burst.remaining - burst.pending : 0;
+    if (available || rng() * 100 >= o.parameters.readPercent) {
+     const count = available ? Math.min(available, o.parameters.batchEvents) : o.parameters.batchEvents;
+     await append(stream, count, false, available ? burst : null);
     } else {
      try { await read(stream); }
-     catch { m.readErrors++; m.errorsOutsideChaos++; metrics.readErrors++; log({ kind: 'read-error', streamIndex: stream.index }); }
+     catch (error) { m.readErrors++; m.unclassifiedReadErrors++; metrics.readErrors++; log({ kind: 'read-error', streamIndex: stream.index, phase: 'background-read', ...errorDiagnostic(error) }); }
     }
     await sleep(o.parameters.pauseMs);
    }
@@ -105,6 +169,12 @@ export async function workload(o, signal, metrics) {
   // Network faults can outlive a worker's first unknown; allow a finite recovery
   // window before final readback. Explicit stop skips the idle wait, not draining.
   while (!signal.aborted && Date.now() < end) await sleep(100);
+  // A local timeout does not settle the SDK operation. Keep its ownership
+  // tracked, and never describe disposal as a confirmed drain.
+  const drainEnd = Date.now() + o.timeoutMs + 500;
+  while (streams.some(s => s.inFlight > 0) && Date.now() < drainEnd) await sleep(20);
+  const appendDrained = streams.every(s => s.inFlight === 0);
+  if (!appendDrained) log({ kind: 'append-drain-unconfirmed' });
   // Producers have settled: keep the observer alive until the final ACK prefix
   // arrives or the finite catch-up window expires. Lag alone is not corruption.
   let subscriptionCaughtUp = true;
@@ -121,15 +191,15 @@ export async function workload(o, signal, metrics) {
    if (stream.attemptedEnd < 0) continue;
    try { await read(stream, true); }
    catch (error) {
-    readbackConfirmed = false; m.readErrors++; metrics.readErrors++;
+    readbackConfirmed = false; m.readErrors++; m.unclassifiedReadErrors++; metrics.readErrors++;
     const missingAck = error instanceof StreamNotFoundError && stream.ackEnd >= 0;
     if (missingAck) { m.anomalies++; metrics.mismatches++; }
     const errorClass = error instanceof StreamNotFoundError ? 'StreamNotFoundError' : error instanceof DeadlineExceededError || error instanceof TimeoutError ? 'Deadline' : 'ReadError';
-    log({ kind: missingAck ? 'missing-ack-stream' : 'readback-unconfirmed', phase: 'final-readback', streamIndex: stream.index, errorClass });
+    log({ kind: missingAck ? 'missing-ack-stream' : 'readback-unconfirmed', phase: 'final-readback', streamIndex: stream.index, errorClass, ...errorDiagnostic(error) });
    }
   }
   m.verified = readbackConfirmed;
-  m.complete = subscriptionCaughtUp && !signal.aborted && !budgetHit && streams.every(s => s.ackEnd >= 0) && m.burstRequestedEvents === m.burstAcknowledgedEvents;
+  m.complete = appendDrained && subscriptionCaughtUp && !signal.aborted && !budgetHit && streams.every(s => s.ackEnd >= 0 && !s.pending) && m.burstRequestedEvents === m.burstAcknowledgedEvents + m.burstResolvedEvents;
   if (o.name === 'subscriptions') {
    log({ kind: 'subscription-final', checkpoint: String(checkpoint), acknowledged: streams[0].ackEnd });
   }

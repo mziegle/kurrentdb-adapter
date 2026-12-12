@@ -1,6 +1,6 @@
 const escape = s => String(s).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('"', '\\"');
 const buckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, Infinity];
-const outcomes = ['confirmed', 'unknown', 'rejected', 'verified'];
+const outcomes = ['confirmed', 'unknown', 'rejected', 'verified', 'resolved_present', 'resolved_absent', 'recovery_conflict'];
 const faults = ['latency', 'timeout', 'disable'];
 export class Metrics {
  constructor(id) { this.id = id; this.counts = new Map(); this.latencies = buckets.map(() => 0); this.sum = 0; this.count = 0; this.bytes = 0; this.readErrors = 0; this.mismatches = 0; this.lag = null; this.progress = 0; this.active = null; }

@@ -12,3 +12,11 @@ test('Prometheus escaping, cumulative counters and histogram buckets', () => {
  assert.throws(() => m.add('events', 'other', 1));
  assert.throws(() => m.add('events', 'confirmed', -1));
 });
+test('recovery outcomes have a finite allowlist independent from ACK/unknown counters', () => {
+ const m = new Metrics('client-1');
+ m.add('appends', 'resolved_present'); m.add('events', 'resolved_present', 15);
+ m.add('appends', 'resolved_absent'); m.add('appends', 'recovery_conflict');
+ assert.match(m.text('running'), /appends_total\{[^}]*outcome="resolved_present"} 1/);
+ assert.match(m.text('running'), /events_total\{[^}]*outcome="confirmed"} 0/);
+ assert.throws(() => m.add('appends', 'run-unbounded'));
+});

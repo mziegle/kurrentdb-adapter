@@ -15,11 +15,12 @@ export function checkEvent(event, o, stream, ordinal) {
  return !!event && event.streamId === stream.name && revision(event.revision) === BigInt(ordinal) && event.id === eventId(o, stream.index, ordinal) && event.type === 'SoakEvent' && JSON.stringify(event.data) === JSON.stringify(body(o, stream.index, ordinal));
 }
 export function verifyCount(count, stream) {
+ if (count < (stream.observedEnd ?? stream.ackEnd) + 1) return false;
  return count === stream.ackEnd + 1 || count === stream.attemptedEnd + 1;
 }
 export function verdict(m) {
  if (m.anomalies) return 'FAIL';
- if (!m.complete || !m.verified || !m.reads || !m.ackEvents || (m.burstRequestedEvents ?? 0) !== (m.burstAcknowledgedEvents ?? 0)) return 'INCOMPLETE';
- if (m.unknown || m.errorsOutsideChaos) return 'DEGRADED';
+ if (!m.complete || !m.verified || !m.reads || !m.ackEvents || (m.burstRequestedEvents ?? 0) !== (m.burstAcknowledgedEvents ?? 0) + (m.burstResolvedEvents ?? 0)) return 'INCOMPLETE';
+ if (m.unknown || m.unclassifiedReadErrors || m.errorsOutsideChaos) return 'DEGRADED';
  return 'PASS';
 }
