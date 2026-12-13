@@ -22,9 +22,11 @@ Der Start führt **keinen Test und keine Störung** aus. `client-1` bis `client-
 
 Die neue Umgebung verwendet ausdrücklich **MongoDB als Single-Node-Replica-Set**, `w=majority&journal=true`, experimentelles Group Commit aus. Das ist **kein HA-Test**. Die bisherige Entwicklungs-Compose-Datei bleibt unverändert. Monitoring und UI: [Orchestrator/Monitoring](orchestrator-monitoring.md).
 
+Die Client- und Chaos-Laufzeit liegt unter [test-lab/worker](../test-lab/worker). Die NestJS-API startet für jeden Lauf einen isolierten Worker-Prozess. Der Befehl npm run build:worker übersetzt die TypeScript-Quellen nach test-lab/worker/dist. Der Docker-Build führt diesen Schritt selbst aus. Die Profile liegen unter test-lab/worker/profiles.
+
 ## REST-Vertrag
 
-Maschinenlesbar: [`test-lab/api-contract.json`](../test-lab/api-contract.json).
+Maschinenlesbar: [`test-lab/worker/api-contract.json`](../test-lab/worker/api-contract.json).
 
 | Dienst | Host-Adresse | Container-Adresse |
 |---|---|---|
@@ -90,13 +92,13 @@ Readback prüft jeden tatsächlich zurückgelesenen Event gegen deterministische
 
 Nach Ende der Producer bleibt die Subscription für höchstens `timeoutMs + 2000` ms aktiv, um den letzten bestätigten Prefix einzuholen; erst danach wird sie abgemeldet. Nicht rechtzeitig bestätigter Catch-up ergibt **INCOMPLETE**, nicht Korruption. Tatsächlich gelieferte falsche Identität/Inhalte oder eine Revisionslücke bleiben **FAIL**. Ein `StreamNotFoundError` beim finalen Readback eines bereits bestätigten Streams ist ebenfalls **FAIL**; Transport-/Deadlinefehler lassen das Readback dagegen unbestätigt (**INCOMPLETE**). Das Journal enthält dafür begrenzte Phase-, Streamindex- und Fehlerklassenwerte, keine rohen SDK-Fehler.
 
-`node test-lab/report.mjs RUN_ID` aggregiert den **zuletzt gemeldeten Lauf aller sechs Clients**. Fehlende/andere Runs, aktive oder unvollständige Worker können kein PASS ergeben. Historische Läufe bleiben als Einzelberichte im Volume; kein historischer Gesamt-Index in dieser ersten Version. Prometheus-Payloadbytes zählen serialisierte bestätigte Appends, Histogramm alle beobachteten Append-Laufzeiten inklusive Fehler. Subscription-Lag ist Storage-created-to-delivery, keine vollständige Producer-End-to-End-Latenz.
+`node test-lab/orchestrator/dist/report.js RUN_ID` aggregiert den **zuletzt gemeldeten Lauf aller sechs Clients**. Fehlende/andere Runs, aktive oder unvollständige Worker können kein PASS ergeben. Historische Läufe bleiben als Einzelberichte im Volume; kein historischer Gesamt-Index in dieser ersten Version. Prometheus-Payloadbytes zählen serialisierte bestätigte Appends, Histogramm alle beobachteten Append-Laufzeiten inklusive Fehler. Subscription-Lag ist Storage-created-to-delivery, keine vollständige Producer-End-to-End-Latenz.
 
 ```sh
 # Kurzer Integrationstest, explizit und mit verkleinertem Profil; kein Dauertest:
 LAB_CONFIG=smoke docker compose -p kurrentdb-soak -f docker-compose.soak.yml up -d --build --wait
-node --test test-lab/*.test.mjs
-node test-lab/smoke.mjs
+npm run test:lab
+node test-lab/worker/testing/smoke.ts
 
 # Beweise kopieren, bevor ein bewusstes Löschen der Volumes erfolgt:
 docker compose -p kurrentdb-soak -f docker-compose.soak.yml cp client-1:/artifacts ./soak-artifacts

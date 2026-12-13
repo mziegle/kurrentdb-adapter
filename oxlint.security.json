@@ -3,7 +3,13 @@
   "categories": {
     "correctness": "off"
   },
-  "ignorePatterns": ["generated/**", "src/interfaces/**", "cli/dist/**"],
+  "ignorePatterns": [
+    "generated/**",
+    "src/interfaces/**",
+    "cli/dist/**",
+    "test-lab/worker/dist/**",
+    "test-lab/orchestrator/dist/**"
+  ],
   "jsPlugins": [
     {
       "name": "security",

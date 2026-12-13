@@ -13,7 +13,7 @@
   },
   "overrides": [
     {
-      "files": ["test/**/*.mjs"],
+      "files": ["test/**/*.js"],
       "rules": {
         "typescript/await-thenable": "off",
         "typescript/no-array-delete": "off",

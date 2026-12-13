@@ -5,5 +5,10 @@
   "trailingComma": "all",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": ["generated/**", "src/interfaces/**"]
+  "ignorePatterns": [
+    "generated/**",
+    "src/interfaces/**",
+    "test-lab/worker/dist/**",
+    "test-lab/orchestrator/dist/**"
+  ]
 }

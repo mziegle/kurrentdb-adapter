@@ -1,3 +1,10 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY test-lab/worker ./test-lab/worker
+RUN npx tsc -p test-lab/worker/tsconfig.json
+
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
@@ -5,8 +12,10 @@ ARG LAB_BUILD_REVISION=unrecorded
 ENV LAB_BUILD_REVISION=$LAB_BUILD_REVISION
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
-COPY --chown=node:node test-lab ./test-lab
+COPY --chown=node:node test-lab/worker/package.json ./test-lab/worker/package.json
+COPY --chown=node:node test-lab/worker/profiles ./test-lab/worker/profiles
+COPY --from=build --chown=node:node /app/test-lab/worker/dist ./test-lab/worker/dist
 RUN mkdir /artifacts && chown node:node /artifacts
 USER node
 EXPOSE 8080
-CMD ["node", "test-lab/server.mjs"]
+CMD ["node", "test-lab/worker/dist/main.js"]

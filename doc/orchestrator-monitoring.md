@@ -70,7 +70,7 @@ curl -fsS -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json'
 
 Der Gateway entfernt `Origin` beim internen Weiterreichen, da die Client-APIs Browser-Origins ablehnen. Der Client erhält bei Start `{name, durationSeconds, parameters, runId}` und muss `{state:"running", runId:<identische UUID>}` bestätigen. Stop `{}` muss nach Drain/Verifikation antworten; anschließend wird separat `GET /status` auf `state:"idle"` geprüft. Ohne exakte Startbestätigung wird zurückgerollt. Ein Stop allein ist kein fachlicher Integritätsnachweis: die originale `result`-Antwort bleibt in der Zusammenfassung.
 
-Profilnamen: `read-heavy`, `write-heavy`, `burst`, `mixed`, `subscriptions`. Dauer **60–3600 Sekunden**, Standard 120. Die Mindestdauer berücksichtigt das aktuelle Standard-Chaosprofil (20 s Baseline + 30 s Recovery + Fehlerfenster); kürzere Tests über die UI werden nicht akzeptiert. Abbruch ist jederzeit möglich. Optionen `parameters` sind optional, müssen aber bei Angabe vollständig sein: `readPercent`, `batchEvents`, `payloadBytes`, `streams`, `concurrency`, `pauseMs`, `burstEvents`, `burstEveryMs`. Grenzen stehen in `orchestrator/control.mjs`; einschließlich konservativer JSON-Hülle darf ein Batch höchstens 1 MiB betragen. Der Standard nutzt 15 Events × 64 KiB, Parallelität 1, vier Streams und 100 ms Pause. Seeds, SDK-Timeout und Maximal-Batches kommen aus dem festen Clientprofil, nicht aus beliebigen Browserdaten.
+Profilnamen: `read-heavy`, `write-heavy`, `burst`, `mixed`, `subscriptions`. Dauer **60–3600 Sekunden**, Standard 120. Die Mindestdauer berücksichtigt das aktuelle Standard-Chaosprofil (20 s Baseline + 30 s Recovery + Fehlerfenster); kürzere Tests über die UI werden nicht akzeptiert. Abbruch ist jederzeit möglich. Optionen `parameters` sind optional, müssen aber bei Angabe vollständig sein: `readPercent`, `batchEvents`, `payloadBytes`, `streams`, `concurrency`, `pauseMs`, `burstEvents`, `burstEveryMs`. Grenzen stehen in `test-lab/orchestrator/control.ts`; einschließlich konservativer JSON-Hülle darf ein Batch höchstens 1 MiB betragen. Der Standard nutzt 15 Events × 64 KiB, Parallelität 1, vier Streams und 100 ms Pause. Seeds, SDK-Timeout und Maximal-Batches kommen aus dem festen Clientprofil, nicht aus beliebigen Browserdaten.
 
 ### Laufzustand und Fehlerfälle
 
@@ -89,17 +89,19 @@ Erwartete Metriken: `kurrent_lab_client_state{client_id,state}`, `kurrent_lab_ev
 ## Prüfungen ohne Last
 
 ```sh
-node --test orchestrator/*.test.mjs
-node_modules/.bin/oxlint -c orchestrator/.oxlintrc.json orchestrator
-node_modules/.bin/oxlint -c oxlint.security.json orchestrator
-node_modules/.bin/oxfmt --check orchestrator
-node scripts/check-file-size.mjs
+npm ci --prefix test-lab/orchestrator/ui
+npm run test:lab
+npm test --prefix test-lab/orchestrator/ui
+node_modules/.bin/oxlint -c test-lab/worker/.oxlintrc.json test-lab
+node_modules/.bin/oxlint -c oxlint.security.json test-lab/orchestrator
+npm run format:lab -- --check
+node scripts/check-file-size.cjs
 # Separates Monitoring-Smoke-Projekt: keine Clients, kein Adapter, keine Last.
 LAB_UI_PORT=3100 docker compose -p kurrent-orchestrator-check -f docker-compose.monitoring.yml up -d --build --wait
 docker compose -p kurrent-orchestrator-check -f docker-compose.monitoring.yml exec prometheus promtool check config /etc/prometheus/prometheus.yml
 docker compose -p kurrent-orchestrator-check -f docker-compose.monitoring.yml down -v
 # Optionaler Browser-Testserver mit ausdrücklich simulierten REST-Peers:
-node orchestrator/testing/browser-fixture.mjs
+node test-lab/orchestrator/testing/browser-fixture.ts
 # http://127.0.0.1:3200/ ; client-6-Start erzeugt absichtlich einen Fehler, kein Grafana.
 ```
 

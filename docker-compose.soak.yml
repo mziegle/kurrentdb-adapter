@@ -68,7 +68,7 @@ services:
   toxiproxy:
     image: ghcr.io/shopify/toxiproxy:2.12.0
     command: [-host=0.0.0.0, -config=/config/proxies.json]
-    volumes: ['./test-lab/proxies.json:/config/proxies.json:ro']
+    volumes: ['./test-lab/worker/proxies.json:/config/proxies.json:ro']
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     networks: [lab]

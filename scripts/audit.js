@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process');
 
 const auditOptions = ['audit', '--fetch-retries=0', '--fetch-timeout=10000'];
 const checks = [
-  ['Code file size', 'scripts/check-file-size.mjs'],
+  ['Code file size', 'scripts/check-file-size.cjs'],
   ['Adapter and CLI lint', process.env.npm_execpath, 'run', 'lint'],
   ['Source security lint', process.env.npm_execpath, 'run', 'lint:security'],
   ['Adapter npm audit', process.env.npm_execpath, ...auditOptions],

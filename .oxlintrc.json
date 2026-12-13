@@ -204,7 +204,7 @@
   "jsPlugins": [
     {
       "name": "local",
-      "specifier": "./oxlint.style.mjs"
+      "specifier": "./oxlint.style.cjs"
     },
     {
       "name": "stylistic",

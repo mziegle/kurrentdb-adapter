@@ -28,9 +28,10 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             cli/package-lock.json
+            test-lab/orchestrator/ui/package-lock.json
 
       - name: Install dependencies
-        run: npm ci && npm ci --prefix cli
+        run: npm ci && npm ci --prefix cli && npm ci --prefix test-lab/orchestrator/ui
 
       - name: Lint
         run: npm run lint:file-size && npm run lint && npm run lint:security
@@ -39,7 +40,7 @@ jobs:
         run: npx --no-install nest build
 
       - name: Run unit tests
-        run: npm run unittest
+        run: npm run unittest && npm test --prefix test-lab/orchestrator/ui
 
       - name: Pull end-to-end test images
         run: |

@@ -9,7 +9,7 @@ on:
       - 'tsconfig.json'
       - 'stryker.config.json'
       - 'scripts/mutation-reporter.cjs'
-      - 'scripts/run-mutation-tests.mjs'
+      - 'scripts/run-mutation-tests.cjs'
       - 'generated/**'
       - 'proto/**'
       - 'src/app.module.ts'
