@@ -166,7 +166,7 @@ To run the compiled adapter:
 
 ```bash
 npx --no-install nest build
-node dist/src/main.js
+node dist/main.js
 ```
 
 See the [daily development commands](CONTRIBUTING.md#daily-commands) for tests,

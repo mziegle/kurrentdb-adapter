@@ -78,7 +78,7 @@ async function main() {
   try {
     const port = await getFreePort();
     let stderr = '';
-    child = spawn(process.execPath, ['dist/src/main.js'], {
+    child = spawn(process.execPath, ['dist/main.js'], {
       cwd: root,
       stdio: ['ignore', 'ignore', 'pipe'],
       env: {

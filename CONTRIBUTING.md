@@ -79,7 +79,7 @@ PostgreSQL without building the adapter image.
 ## Build and Developer Tools
 
 Build and run the compiled adapter with `npx --no-install nest build`
-and `node dist/src/main.js`.
+and `node dist/main.js`.
 
 Run the repo-local [kcli](cli) with `npm --prefix cli run dev -- ping`.
 

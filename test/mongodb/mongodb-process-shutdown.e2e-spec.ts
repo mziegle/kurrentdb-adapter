@@ -101,7 +101,7 @@ describe('standalone MongoDB adapter shutdown after election', () => {
       const port = await getFreePort();
       const internalPort = await getFreePort();
       let output = '';
-      const server = spawn(process.execPath, ['dist/src/main.js'], {
+      const server = spawn(process.execPath, ['dist/main.js'], {
         cwd: root,
         env: {
           ...process.env,
