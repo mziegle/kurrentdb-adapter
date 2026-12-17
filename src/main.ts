@@ -293,9 +293,9 @@ export async function startProbeProxy(
       prefaceTimeout === 0
         ? undefined
         : setTimeout(() => {
-          clientSocket.destroy();
-          upstreamSocket.destroy();
-        }, prefaceTimeout);
+            clientSocket.destroy();
+            upstreamSocket.destroy();
+          }, prefaceTimeout);
 
     clientSocket.once('close', () => clearTimeout(deadline));
 

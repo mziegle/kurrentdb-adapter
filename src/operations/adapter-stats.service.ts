@@ -52,8 +52,10 @@ const HISTOGRAM_OPERATIONS = [
 ] as const;
 
 // KurrentDB's default GrpcMethods mapping folds batch appends into "append".
-const HISTOGRAM_ACTIVITY: Record<(typeof HISTOGRAM_OPERATIONS)[number], string> =
-{
+const HISTOGRAM_ACTIVITY: Record<
+  (typeof HISTOGRAM_OPERATIONS)[number],
+  string
+> = {
   append: 'append',
   batchAppend: 'append',
   read: 'read',
@@ -113,7 +115,7 @@ export class AdapterStatsService {
   constructor(
     @Inject(EVENT_STORE_BACKEND)
     private readonly eventStore: EventStoreBackend,
-  ) { }
+  ) {}
 
   startOperation(name: OperationName): {
     failed: () => void;
@@ -558,7 +560,7 @@ export class AdapterStatsService {
   private resolveSnapshotTtlMs(): number {
     const configuredValue = Number(
       process.env.STATS_CACHE_TTL_MS ??
-      AdapterStatsService.DEFAULT_SNAPSHOT_TTL_MS,
+        AdapterStatsService.DEFAULT_SNAPSHOT_TTL_MS,
     );
 
     if (!Number.isFinite(configuredValue) || configuredValue <= 0) {
