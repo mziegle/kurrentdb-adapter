@@ -293,9 +293,9 @@ export async function startProbeProxy(
       prefaceTimeout === 0
         ? undefined
         : setTimeout(() => {
-            clientSocket.destroy();
-            upstreamSocket.destroy();
-          }, prefaceTimeout);
+          clientSocket.destroy();
+          upstreamSocket.destroy();
+        }, prefaceTimeout);
 
     clientSocket.once('close', () => clearTimeout(deadline));
 
@@ -334,6 +334,7 @@ export async function startProbeProxy(
         tryHandleInfoOptionsRequest(clientSocket, chunk) ||
         tryHandleGossipRequest(clientSocket, chunk) ||
         tryHandleStatsRequest(clientSocket, chunk, stats) ||
+        tryHandleMetricsRequest(clientSocket, chunk, stats) ||
         tryHandlePingRequest(clientSocket, chunk)
       ) {
         return;
@@ -595,6 +596,10 @@ function getKnownHttpPath(requestLine: string): string | undefined {
     return 'GET /stats';
   }
 
+  if (requestLine.startsWith('GET /metrics HTTP/1.1')) {
+    return 'GET /metrics';
+  }
+
   if (requestLine.startsWith('GET /ping HTTP/1.1')) {
     return 'GET /ping';
   }
@@ -728,6 +733,44 @@ function tryHandleStatsRequest(
         'Internal Server Error',
         'text/plain; charset=utf-8',
         'stats unavailable',
+      );
+    });
+
+  return true;
+}
+
+function tryHandleMetricsRequest(
+  clientSocket: Socket,
+  chunk: Buffer,
+  stats: AdapterStatsService,
+): boolean {
+  const requestLine = chunk.subarray(0, 64).toString('utf8');
+
+  if (!requestLine.startsWith('GET /metrics HTTP/1.1')) {
+    return false;
+  }
+
+  void stats
+    .createPrometheusMetrics()
+    .then((body) => {
+      writeHttpResponse(
+        clientSocket,
+        'GET /metrics',
+        200,
+        'OK',
+        'text/plain; version=0.0.4; charset=utf-8',
+        body,
+      );
+    })
+    .catch((error: unknown) => {
+      appLogger.warn({ err: error }, 'Failed to build /metrics response');
+      writeHttpResponse(
+        clientSocket,
+        'GET /metrics',
+        500,
+        'Internal Server Error',
+        'text/plain; charset=utf-8',
+        'metrics unavailable',
       );
     });
 

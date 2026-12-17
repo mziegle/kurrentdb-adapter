@@ -41,6 +41,51 @@ type AdapterStatsSnapshot = {
   operations: Record<OperationName, OperationStats>;
 };
 
+// Same bucket bounds as kurrentdb_grpc_method_duration_seconds.
+const DURATION_BUCKETS_SECONDS = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10];
+const HISTOGRAM_OPERATIONS = [
+  'append',
+  'batchAppend',
+  'read',
+  'delete',
+  'tombstone',
+] as const;
+
+// KurrentDB's default GrpcMethods mapping folds batch appends into "append".
+const HISTOGRAM_ACTIVITY: Record<(typeof HISTOGRAM_OPERATIONS)[number], string> =
+{
+  append: 'append',
+  batchAppend: 'append',
+  read: 'read',
+  delete: 'delete',
+  tombstone: 'tombstone',
+};
+
+function sum(values: number[]): number {
+  return values.reduce((a, b) => a + b, 0);
+}
+
+function escapeLabel(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/"/g, '\\"');
+}
+
+function formatLabels(labels: Record<string, string>): string {
+  const entries = Object.entries(labels);
+
+  return entries.length
+    ? `{${entries.map(([k, v]) => `${k}="${escapeLabel(v)}"`).join(',')}}`
+    : '';
+}
+
+type DurationHistogram = {
+  buckets: number[];
+  count: number;
+  sum: number;
+};
+
 @Injectable()
 export class AdapterStatsService {
   private static readonly DEFAULT_SNAPSHOT_TTL_MS = 5000;
@@ -56,6 +101,9 @@ export class AdapterStatsService {
     stopScavenge: this.createEmptyOperationStats(),
   };
 
+  /** Keyed by `${activity}|${status}`; operations sharing an activity merge. */
+  private readonly durationHistograms = new Map<string, DurationHistogram>();
+
   private cachedSnapshot:
     | { expiresAt: number; value: AdapterStatsSnapshot }
     | undefined;
@@ -65,24 +113,178 @@ export class AdapterStatsService {
   constructor(
     @Inject(EVENT_STORE_BACKEND)
     private readonly eventStore: EventStoreBackend,
-  ) {}
+  ) { }
 
   startOperation(name: OperationName): {
     failed: () => void;
     succeeded: () => void;
   } {
     const startedAt = Date.now();
+    const startedHr = performance.now();
 
     this.operationStats[name].started += 1;
 
     return {
       succeeded: () => {
         this.completeOperation(name, startedAt, 'succeeded');
+        this.observeDuration(name, startedHr, 'successful');
       },
       failed: () => {
         this.completeOperation(name, startedAt, 'failed');
+        this.observeDuration(name, startedHr, 'failed');
       },
     };
+  }
+
+  private observeDuration(
+    name: OperationName,
+    startedHr: number,
+    status: 'successful' | 'failed',
+  ): void {
+    const activity = (HISTOGRAM_ACTIVITY as Record<string, string>)[name];
+
+    if (!activity) {
+      return;
+    }
+
+    const seconds = (performance.now() - startedHr) / 1000;
+    const key = `${activity}|${status}`;
+    let histogram = this.durationHistograms.get(key);
+
+    if (!histogram) {
+      histogram = {
+        buckets: new Array<number>(DURATION_BUCKETS_SECONDS.length).fill(0),
+        count: 0,
+        sum: 0,
+      };
+      this.durationHistograms.set(key, histogram);
+    }
+
+    DURATION_BUCKETS_SECONDS.forEach((bound, index) => {
+      if (seconds <= bound) {
+        histogram.buckets[index] += 1;
+      }
+    });
+    histogram.count += 1;
+    histogram.sum += seconds;
+  }
+
+  /**
+   * Prometheus text exposition. Names follow KurrentDB's /metrics where the
+   * adapter has an equivalent; adapter-only values use kurrentdb_adapter_*.
+   */
+  async createPrometheusMetrics(): Promise<string> {
+    const snapshot = await this.getSnapshot();
+    const operations = snapshot.operations;
+    const lines: string[] = [];
+
+    const metric = (
+      name: string,
+      type: 'counter' | 'gauge' | 'histogram',
+      samples: Array<[labels: Record<string, string>, value: number]>,
+      unit?: string,
+    ) => {
+      lines.push(`# TYPE ${name} ${type}`);
+
+      if (unit) {
+        lines.push(`# UNIT ${name} ${unit}`);
+      }
+
+      for (const [labels, value] of samples) {
+        lines.push(`${name}${formatLabels(labels)} ${value}`);
+      }
+
+      lines.push('');
+    };
+
+    const grpcOps = HISTOGRAM_OPERATIONS.map((name) => operations[name]);
+    const total = sum(grpcOps.map((s) => s.started));
+    const failed = sum(grpcOps.map((s) => s.failed));
+    const completed = sum(grpcOps.map((s) => s.succeeded + s.failed));
+
+    metric('kurrentdb_current_incoming_grpc_calls', 'gauge', [
+      [{}, Math.max(total - completed, 0)],
+    ]);
+    metric('kurrentdb_incoming_grpc_calls_total', 'counter', [
+      [{ kind: 'total' }, total],
+      [{ kind: 'failed' }, failed],
+    ]);
+
+    lines.push('# TYPE kurrentdb_grpc_method_duration_seconds histogram');
+    lines.push('# UNIT kurrentdb_grpc_method_duration_seconds seconds');
+
+    for (const [key, histogram] of [...this.durationHistograms].sort()) {
+      const [activity, status] = key.split('|') as [string, string];
+
+      DURATION_BUCKETS_SECONDS.forEach((bound, index) => {
+        lines.push(
+          `kurrentdb_grpc_method_duration_seconds_bucket${formatLabels({ activity, status, le: String(bound) })} ${histogram.buckets[index]}`,
+        );
+      });
+      lines.push(
+        `kurrentdb_grpc_method_duration_seconds_bucket${formatLabels({ activity, status, le: '+Inf' })} ${histogram.count}`,
+        `kurrentdb_grpc_method_duration_seconds_sum${formatLabels({ activity, status })} ${histogram.sum}`,
+        `kurrentdb_grpc_method_duration_seconds_count${formatLabels({ activity, status })} ${histogram.count}`,
+      );
+    }
+
+    lines.push('');
+
+    const position = snapshot.storage.currentGlobalPosition;
+
+    metric('kurrentdb_checkpoints', 'gauge', [
+      [{ name: 'writer', read: 'non-flushed' }, position],
+      [{ name: 'chaser', read: 'non-flushed' }, position],
+    ]);
+    metric('kurrentdb_statuses', 'gauge', [
+      [
+        { name: 'Node', status: 'Leader' },
+        Math.floor(this.processStartTime.getTime() / 1000),
+      ],
+    ]);
+
+    const memory = process.memoryUsage();
+
+    metric('kurrentdb_proc_up_time_seconds_total', 'counter', [
+      [{ pid: String(process.pid) }, process.uptime()],
+    ]);
+    metric('kurrentdb_proc_mem_bytes', 'gauge', [
+      [{ kind: 'working-set' }, memory.rss],
+    ]);
+    metric('kurrentdb_gc_heap_size_bytes', 'gauge', [[{}, memory.heapTotal]]);
+
+    const [load1m, load5m, load15m] = loadavg();
+
+    metric('kurrentdb_sys_load_avg', 'gauge', [
+      [{ period: '1m' }, load1m ?? 0],
+      [{ period: '5m' }, load5m ?? 0],
+      [{ period: '15m' }, load15m ?? 0],
+    ]);
+    metric('kurrentdb_sys_mem_bytes', 'gauge', [
+      [{ kind: 'free' }, freemem()],
+      [{ kind: 'total' }, totalmem()],
+    ]);
+
+    const storage = snapshot.storage;
+
+    metric('kurrentdb_adapter_events', 'gauge', [[{}, storage.totalEvents]]);
+    metric('kurrentdb_adapter_streams', 'gauge', [
+      [{ kind: 'total' }, storage.streamCount],
+      [{ kind: 'tombstoned' }, storage.tombstonedStreamCount],
+    ]);
+    metric('kurrentdb_adapter_retention_policies', 'gauge', [
+      [{}, storage.retentionPolicyCount],
+    ]);
+    metric('kurrentdb_adapter_active_scavenges', 'gauge', [
+      [{}, storage.activeScavenges],
+    ]);
+    metric('kurrentdb_adapter_pg_pool_connections', 'gauge', [
+      [{ state: 'total' }, storage.pgPoolTotalCount],
+      [{ state: 'idle' }, storage.pgPoolIdleCount],
+      [{ state: 'waiting' }, storage.pgPoolWaitingCount],
+    ]);
+
+    return lines.join('\n') + '\n';
   }
 
   async createGrpcStats(): Promise<StatsResp> {
@@ -356,7 +558,7 @@ export class AdapterStatsService {
   private resolveSnapshotTtlMs(): number {
     const configuredValue = Number(
       process.env.STATS_CACHE_TTL_MS ??
-        AdapterStatsService.DEFAULT_SNAPSHOT_TTL_MS,
+      AdapterStatsService.DEFAULT_SNAPSHOT_TTL_MS,
     );
 
     if (!Number.isFinite(configuredValue) || configuredValue <= 0) {
