@@ -17,7 +17,10 @@ kcli lab run mongodb-chaos --monitoring
 Jeder Aufruf von `run` erstellt eine neue Umgebung im aktuellen Kubernetes-Kontext.
 Die Lauf-ID (z. B. `r-0123456789abcdef`) erscheint auf stderr. Helm startet Datenbank,
 Adapter, Toxiproxy, den lesenden Artefakt-Pod und auf Wunsch das Monitoring.
-Erst nach erfolgreichem Helm-Start erzeugt kcli die Jobs aus dem Chart. Die
+Erst nach erfolgreichem Helm-Start erzeugt kcli die Jobs aus dem Chart.
+Alle Jobs nutzen das CLI-Image. Für Lastclients ruft Helm `kcli lab worker`
+auf, für Netzwerkstörungen `kcli lab chaos`. Die Rollen bekommen Lauf-ID,
+Profil, Teilnehmerzahl und Zeitlimits über Umgebungsvariablen. Die
 Worker melden ihre Bereitschaft über das gemeinsame Volume. Alle warten auf
 die vollständige Teilnehmerzahl. Jeder Job hat `backoffLimit: 0` und ein Zeitlimit
 von Laufdauer plus 240 Sekunden, auch wenn kcli abstürzt.
@@ -59,9 +62,9 @@ Die einzige HTTP-Schnittstelle der Worker ist `GET /metrics`.
 
 ## Szenarien
 
-Eine Datei in [test-lab/scenarios](../test-lab/scenarios) beschreibt einen Lauf.
-Dateiname und `name` müssen übereinstimmen. [smoke.yaml](../test-lab/scenarios/smoke.yaml)
-enthält alle fünf Profile. [mongodb-chaos.yaml](../test-lab/scenarios/mongodb-chaos.yaml)
+Eine Datei in [cli/src/lab/scenarios](../cli/src/lab/scenarios) beschreibt einen Lauf.
+Dateiname und `name` müssen übereinstimmen. [smoke.yaml](../cli/src/lab/scenarios/smoke.yaml)
+enthält alle fünf Profile. [mongodb-chaos.yaml](../cli/src/lab/scenarios/mongodb-chaos.yaml)
 zeigt zeitlich begrenzte Störungen. `lab describe` löst die Konfiguration ohne Clusterzugriff auf.
 
 - `deployment.backend` ist `mongodb` oder `postgres`. `deployment.adapter.replicas`

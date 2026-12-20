@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanup, apply } from '../dist/proxy.js';
+import { cleanup, apply } from '../../dist/lab/worker/proxy.js';
 
 test('cleanup verifies readback and restores on fault-operation errors', async () => {
   const state = {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { errorDiagnostic } from '../dist/workload.js';
+import { errorDiagnostic } from '../../dist/lab/worker/workload.js';
 
 test('error diagnostics retain bounded constructor and numeric code, never messages or arbitrary fields', () => {
   const error = new TypeError('secret payload');

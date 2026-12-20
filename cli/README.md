@@ -3,6 +3,10 @@
 Use `kcli lab list`, `kcli lab describe smoke` and `kcli lab run smoke --cleanup`
 for distributed tests. See [lab commands and scenarios](../doc/soak-testing.md).
 
+The CLI build bundles the YAML scenarios and worker profiles. After editing
+them, run `npm run build` in this directory. The [kcli image](../deploy/README.md#images)
+runs both Job roles. Helm supplies their environment and shared artifact volume.
+
 Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-compatible endpoint.
 
 ## What it supports
@@ -10,6 +14,8 @@ Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-c
 - Non-interactive commands for scripting:
   - `bench report`
   - `config show`
+  - `lab list|describe|run|status|watch|logs|report|stop|clean`
+  - `lab worker|chaos` (Kubernetes Job entry points)
   - `ping`
   - `stream read <stream>`
   - `stream append <stream>`

@@ -35,7 +35,15 @@ export async function proxyApi(
     throw new Error('Proxy operation failed');
   }
 
-  return response.status === 204 ? undefined : response.json();
+  if (response.status === 204 || method !== 'GET') {
+    return;
+  }
+
+  const state = (await response.json()) as ProxyState;
+
+  allowed(state);
+
+  return state;
 }
 
 function allowed(state: ProxyState | undefined): asserts state is ProxyState {

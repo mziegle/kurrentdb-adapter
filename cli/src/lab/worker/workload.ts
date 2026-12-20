@@ -111,7 +111,7 @@ export async function workload(
   const start = Date.now();
   const end = start + o.durationSeconds * 1000;
   const client = KurrentDBClient.connectionString(
-    'esdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000',
+    'kurrentdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000',
   );
   const streams: Stream[] = Array.from(
     { length: o.parameters.streams },
@@ -156,7 +156,7 @@ export async function workload(
   let observerStop = false;
   let checkpoint = -1n;
   const report = () => ({ ...m, elapsedSeconds: (Date.now() - start) / 1000 });
-  const log = journal.log;
+  const log = (record: Record<string, unknown>) => journal.log(record);
 
   // Credit a reserved logical range exactly once, independently of ACK revisions.
   function fulfillBurst(burst: Burst | null, count: number, resolved = false) {
@@ -502,7 +502,12 @@ export async function workload(
         });
         // Periodic reconnect proves the exclusive numeric subscription cursor path.
         const subscription = sub;
-        const reconnect = setTimeout(() => subscription.unsubscribe(), 3000);
+        const reconnect = setTimeout(() => {
+          void subscription.unsubscribe().catch(() => {
+            m.unclassifiedReadErrors++;
+            metrics.readErrors++;
+          });
+        }, 3000);
 
         try {
           for await (const resolved of sub) {

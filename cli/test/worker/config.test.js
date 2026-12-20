@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, loadConfig } from '../dist/config.js';
+import { validate, loadConfig } from '../../dist/lab/worker/config.js';
 const base = {
   version: 1,
   durationSeconds: 30,

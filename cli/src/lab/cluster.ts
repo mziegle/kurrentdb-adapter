@@ -125,7 +125,7 @@ export class Cluster {
       lab: plan.lab,
       images: {
         adapter: process.env.LAB_ADAPTER_IMAGE ?? 'kurrentdb-adapter:local',
-        worker: process.env.LAB_WORKER_IMAGE ?? 'kurrentdb-soak-client:local',
+        worker: process.env.LAB_WORKER_IMAGE ?? 'kcli:local',
       },
       storage: {
         artifactsAccessMode:

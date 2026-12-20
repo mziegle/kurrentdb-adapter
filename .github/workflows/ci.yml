@@ -82,8 +82,8 @@ jobs:
       - name: Build and load images
         run: |
           docker build -t kurrentdb-adapter:local .
-          docker build -f Dockerfile.soak --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t kurrentdb-soak-client:local .
-          kind load docker-image --name lab kurrentdb-adapter:local kurrentdb-soak-client:local
+          docker build -f cli/Dockerfile --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t kcli:local .
+          kind load docker-image --name lab kurrentdb-adapter:local kcli:local
       - name: Run lab smoke scenario
         run: node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --format junit --cleanup
       - uses: actions/upload-artifact@v4

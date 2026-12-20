@@ -11,17 +11,14 @@ const {
   RUN_ID: runId = '',
   PROFILE: name = '',
 } = process.env;
-const controller = new AbortController();
-const signal = controller.signal;
 
-process.once('SIGTERM', () => controller.abort());
-process.once('SIGINT', () => controller.abort());
+function settings(role: 'worker' | 'chaos') {
+  const validClient =
+    role === 'chaos'
+      ? clientId === 'chaos'
+      : /^client-([1-9]|[12]\d|3[0-2])$/.test(clientId);
 
-function settings() {
-  if (
-    !/^(client-([1-9]|[12]\d|3[0-2])|chaos)$/.test(clientId) ||
-    !/^r-[a-f0-9]{16}$/.test(runId)
-  ) {
+  if (!validClient || !/^r-[a-f0-9]{16}$/.test(runId)) {
     throw new Error('Invalid job identity');
   }
 
@@ -57,7 +54,7 @@ function settings() {
   };
 }
 
-async function barrier() {
+async function barrier(signal: AbortSignal) {
   const count = Number(process.env.PARTICIPANTS);
 
   if (!Number.isInteger(count) || count < 1 || count > 33) {
@@ -84,8 +81,14 @@ async function barrier() {
   throw new Error('Stopped before start');
 }
 
-async function main() {
-  const options = settings();
+export async function runJob(role: 'worker' | 'chaos') {
+  const options = settings(role);
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const cancel = () => controller.abort();
+
+  process.once('SIGTERM', cancel);
+  process.once('SIGINT', cancel);
   const metrics = new Metrics(clientId);
   const server = createServer((req, res) => {
     if (req.url !== '/metrics') {
@@ -102,9 +105,9 @@ async function main() {
   server.listen(8080);
 
   try {
-    await barrier();
+    await barrier(signal);
     const result =
-      clientId === 'chaos'
+      role === 'chaos'
         ? await chaos(options, signal, metrics)
         : await workload(options, signal, metrics);
     const summary = {
@@ -125,10 +128,7 @@ async function main() {
     process.exitCode = ['PASS', 'DEGRADED'].includes(result.verdict) ? 0 : 1;
   } finally {
     server.close();
+    process.off('SIGTERM', cancel);
+    process.off('SIGINT', cancel);
   }
 }
-
-void main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : 'Worker failure');
-  process.exitCode = 1;
-});

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { body, eventId, checkEvent, verdict } from '../dist/invariants.js';
+import {
+  body,
+  eventId,
+  checkEvent,
+  verdict,
+} from '../../dist/lab/worker/invariants.js';
 const o = {
   runId: 'r',
   clientId: 'client1',

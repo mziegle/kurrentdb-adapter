@@ -18,18 +18,14 @@
     "test": "node scripts/run-e2e.js",
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.cjs",
-    "test:lab": "npm run build:worker && node --test test-lab/worker/test/*.test.ts",
-    "unittest": "npm run test:lab && npm --prefix cli test && jest --runInBand",
+    "unittest": "npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
     "audit": "node scripts/audit.js",
     "format": "oxfmt \"src/**/*.ts\" \"test/**/*.ts\"",
-    "lint": "npm run lint:lab && npm run lint:adapter && npm --prefix cli run lint",
+    "lint": "npm run lint:adapter && npm --prefix cli run lint",
     "lint:adapter": "npm run format -- --check && oxlint -c .oxlintrc.json src test",
-    "lint:security": "oxlint -c oxlint.security.json src test cli/src cli/test scripts test-lab",
-    "lint:file-size": "node scripts/check-file-size.cjs",
-    "format:lab": "oxfmt \"test-lab/**/*.{js,ts,tsx}\"",
-    "lint:lab": "npm run build:worker && npm run format:lab -- --check && oxlint -c test-lab/worker/.oxlintrc.json test-lab",
-    "build:worker": "tsc -p test-lab/worker/tsconfig.json"
+    "lint:security": "oxlint -c oxlint.security.json src test cli/src cli/test cli/scripts scripts",
+    "lint:file-size": "node scripts/check-file-size.cjs"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.13.4",

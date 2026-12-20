@@ -10,6 +10,7 @@ kcli lab run NAME [--backend postgres|mongodb] [--clients N] [--replicas N]
   [--duration 2m] [--seed N] [--monitoring] [--timeout 10m] [--cleanup]
   [--output DIRECTORY] [--format json|junit|markdown]
 kcli lab status|watch|logs|report|stop|clean [RUN_ID]
+kcli lab worker|chaos  (Kubernetes Job entry points configured via environment)
 clean permanently deletes the run namespace and its volumes.`;
 
 type Output = { format: string; output?: string };
@@ -106,6 +107,16 @@ export async function lab(args: string[]) {
     },
   });
   const [action, name] = positionals;
+
+  if (action === 'worker' || action === 'chaos') {
+    if (args.length !== 1) {
+      throw new Error(help);
+    }
+
+    const { runJob } = await import('./worker/job.js');
+
+    return runJob(action);
+  }
 
   if (positionals.length > 2) {
     throw new Error(help);

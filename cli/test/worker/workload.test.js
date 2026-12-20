@@ -9,7 +9,7 @@ import {
   NO_STREAM,
   START,
 } from '@kurrent/kurrentdb-client';
-import { Metrics } from '../dist/metrics.js';
+import { Metrics } from '../../dist/lab/worker/metrics.js';
 
 // Only the fixed-volume journal is replaced; execute the actual workload and
 // official SDK event/error types against a disposable in-memory SDK interface.
@@ -20,7 +20,8 @@ const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (
       specifier === './artifacts.js' &&
-      context.parentURL === new URL('../dist/workload.js', import.meta.url).href
+      context.parentURL ===
+        new URL('../../dist/lab/worker/workload.js', import.meta.url).href
     ) {
       return { url: 'lab-test:artifacts', shortCircuit: true };
     }
@@ -42,7 +43,7 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { workload } = await import('../dist/workload.js');
+const { workload } = await import('../../dist/lab/worker/workload.js');
 
 hooks.deregister();
 

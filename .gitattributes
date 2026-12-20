@@ -1,4 +1,4 @@
 # Keep the files checked by oxfmt consistent on Windows and CI.
 src/**/*.ts text eol=lf
 test/**/*.ts text eol=lf
-test-lab/**/*.ts text eol=lf
+cli/src/lab/worker/**/*.ts text eol=lf

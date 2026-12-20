@@ -6,8 +6,7 @@
   "ignorePatterns": [
     "generated/**",
     "src/interfaces/**",
-    "cli/dist/**",
-    "test-lab/worker/dist/**"
+    "cli/dist/**"
   ],
   "jsPlugins": [
     {

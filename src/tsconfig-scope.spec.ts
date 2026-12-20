@@ -16,25 +16,25 @@ describe('adapter TypeScript project boundaries', () => {
 
     expect(parsed.errors).toEqual([]);
 
-    return parsed.fileNames.map((file) => path.relative(root, file));
+    return parsed.fileNames.map((file) =>
+      path.relative(root, file).split(path.sep).join('/'),
+    );
   }
 
-  it('keeps adapter tests in the root project without including the lab or CLI', () => {
+  it('keeps adapter tests in the root project without including the CLI', () => {
     const files = projectFiles('tsconfig.json');
 
     expect(files).toContain('src/main.ts');
     expect(files).toContain('src/tsconfig-scope.spec.ts');
     expect(files).toContain('test/streams.e2e-spec.ts');
-    expect(files.filter((file) => /^(test-lab|cli)\//.test(file))).toEqual([]);
+    expect(files.filter((file) => /^cli\//.test(file))).toEqual([]);
   });
 
-  it('builds adapter sources without test or lab roots', () => {
+  it('builds adapter sources without test or CLI roots', () => {
     const files = projectFiles('tsconfig.build.json');
 
     expect(files).toContain('src/main.ts');
-    expect(files.filter((file) => /^(test|test-lab|cli)\//.test(file))).toEqual(
-      [],
-    );
+    expect(files.filter((file) => /^(test|cli)\//.test(file))).toEqual([]);
     expect(files.some((file) => file.endsWith('.spec.ts'))).toBe(false);
   });
 });

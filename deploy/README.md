@@ -6,13 +6,16 @@ Run commands from the repository root. Set `HELM` if Helm is outside PATH.
 
 ## Images
 
-For a standalone adapter build the first image. The lab also needs the worker.
+For a standalone adapter build the first image. The lab uses the same kcli
+image for workload and chaos Jobs. Run the controlling CLI on the host with
+Helm, kubectl and a kubeconfig. The Job image needs no cluster credentials.
 Run the import on the Docker host managing k3d. Use your actual cluster name.
 
 ```sh
 docker build -t kurrentdb-adapter:local .
-docker build -f Dockerfile.soak -t kurrentdb-soak-client:local .
-k3d image import -c k3s-default kurrentdb-adapter:local kurrentdb-soak-client:local
+docker build -f cli/Dockerfile -t kcli:local .
+docker run --rm kcli:local lab list
+k3d image import -c k3s-default kurrentdb-adapter:local kcli:local
 ```
 
 Alternatively use registry images with unique tags. Set `LAB_ADAPTER_IMAGE` and

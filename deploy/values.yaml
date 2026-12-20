@@ -20,7 +20,7 @@ storage:
   artifactsAccessMode: ReadWriteOnce
 images:
   adapter: kurrentdb-adapter:local
-  worker: kurrentdb-soak-client:local
+  worker: kcli:local
   grafana: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
   postgres: postgres:16-alpine
   mongodb: mongo:7.0.31

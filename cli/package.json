@@ -8,10 +8,10 @@
     "kcli": "dist/index.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-lab-assets.mjs",
     "dev": "npm run build --silent && node dist/index.js",
     "bench:report": "npm run build --silent && node dist/index.js bench report",
-    "test": "npm run build && node --test --test-isolation=none test/*.spec.js",
+    "test": "npm run build && node --test --test-isolation=none test/*.spec.js && node --test test/worker/*.test.js",
     "lint": "oxlint -c .oxlintrc.json src test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepare": "npm run build"

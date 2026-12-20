@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 export const root = fileURLToPath(new URL('../../../', import.meta.url));
-const scenarios = new URL('../../../test-lab/scenarios/', import.meta.url);
+const scenarios = new URL('./scenarios/', import.meta.url);
 
 export function list() {
   // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Fixed repo-local directory relative to this module.

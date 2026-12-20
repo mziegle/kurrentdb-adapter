@@ -26,6 +26,7 @@ spec:
       containers:
         - name: worker
           image: {{ $.Values.images.worker }}
+          args: [lab, {{ ternary "chaos" "worker" (eq $worker.id "chaos") }}]
           env:
             - {name: RUN_ID, value: {{ $lab.runId | quote }}}
             - {name: CLIENT_ID, value: {{ $worker.id | quote }}}

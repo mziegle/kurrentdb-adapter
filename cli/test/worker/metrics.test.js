@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Metrics } from '../dist/metrics.js';
+import { Metrics } from '../../dist/lab/worker/metrics.js';
 
 test('Prometheus escaping, cumulative counters and histogram buckets', () => {
   const m = new Metrics('x"\\\n');

@@ -7,7 +7,6 @@
   "sortPackageJson": false,
   "ignorePatterns": [
     "generated/**",
-    "src/interfaces/**",
-    "test-lab/worker/dist/**"
+    "src/interfaces/**"
   ]
 }
