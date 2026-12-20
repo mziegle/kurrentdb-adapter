@@ -124,6 +124,31 @@ test('only unique verified results belonging to this exact run pass', () => {
   );
 });
 
+test('failed readiness is visible in all report formats', () => {
+  const error = 'Readiness through toxiproxy failed (Error gRPC 14)';
+  const failed = pod({ error, verdict: 'INCOMPLETE' });
+
+  failed.status.phase = 'Failed';
+  failed.status.containerStatuses[0].state.terminated.exitCode = 4;
+  const report = aggregate(
+    runId,
+    [id],
+    [
+      {
+        ...job,
+        status: { conditions: [{ type: 'Failed', status: 'True' }] },
+      },
+    ],
+    [failed],
+  );
+
+  assert.equal(report.verdict, 'INCOMPLETE');
+
+  for (const format of ['json', 'junit', 'markdown']) {
+    assert.ok(render(report, format).includes(error));
+  }
+});
+
 test('a completed chaos job must confirm proxy restoration', () => {
   const chaosJob = { ...job, metadata: { name: 'chaos' } };
 

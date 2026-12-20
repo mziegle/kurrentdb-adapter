@@ -8,7 +8,12 @@ import {
 import { loadConfig, validate, roles } from './config.js';
 import { Metrics } from './metrics.js';
 import { chaos } from './chaos.js';
-import { bounded, workload } from './workload.js';
+import {
+  bounded,
+  createWorkerClient,
+  errorDiagnostic,
+  workload,
+} from './workload.js';
 
 const {
   CLIENT_ID: clientId = '',
@@ -89,41 +94,86 @@ async function barrier(signal: AbortSignal, count: number) {
   throw new Error('Stopped before start');
 }
 
-// A ready Deployment does not guarantee that a new Job can reach the proxy yet.
+async function probe(client: KurrentDBClient) {
+  try {
+    const read = client.readStream('lab-readiness-' + runId, {
+      maxCount: 1,
+      deadline: 2000,
+    });
+
+    for await (const event of read) {
+      void event;
+      break;
+    }
+  } catch (error) {
+    if (!(error instanceof StreamNotFoundError)) {
+      throw error;
+    }
+  }
+}
+
+class StartupError extends Error {}
+
+// A channel that failed during initial discovery can stay unavailable. Only
+// hand the client that completed the read to the workload.
 export async function waitForAdapter(
-  client: KurrentDBClient,
+  create: () => KurrentDBClient,
   signal: AbortSignal,
+  timeoutMs = 30_000,
 ) {
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + timeoutMs;
+  let attempts = 0;
 
   for (;;) {
     signal.throwIfAborted();
+    const client = create();
+
+    attempts++;
 
     try {
-      const read = client.readStream('lab-readiness-' + runId, {
-        maxCount: 1,
-        deadline: 2000,
-      });
+      await bounded(probe(client), 2500);
+      signal.throwIfAborted();
 
-      for await (const event of read) {
-        void event;
-        break;
-      }
-
-      return;
+      return client;
     } catch (error) {
-      if (error instanceof StreamNotFoundError) {
-        return;
-      }
+      const details = errorDiagnostic(error);
 
-      if (Date.now() >= deadline) {
-        throw new Error('Adapter unavailable through toxiproxy before start', {
-          cause: error,
-        });
+      console.error(
+        JSON.stringify({ phase: 'readiness', attempts, ...details }),
+      );
+      await bounded(client.dispose(), 5000);
+      signal.throwIfAborted();
+
+      if (Date.now() + 250 >= deadline) {
+        const code =
+          details.errorCode === undefined ? '' : ' gRPC ' + details.errorCode;
+
+        throw new StartupError(
+          'Readiness through toxiproxy failed after ' +
+            attempts +
+            ' attempts (' +
+            (details.errorName ?? details.errorType) +
+            code +
+            ')',
+          { cause: error },
+        );
       }
 
       await sleep(250, undefined, { signal });
     }
+  }
+}
+
+async function prepareWorker(signal: AbortSignal, count: number) {
+  const client = await waitForAdapter(createWorkerClient, signal);
+
+  try {
+    await barrier(signal, count);
+
+    return client;
+  } catch (error) {
+    await bounded(client.dispose(), 5000);
+    throw error;
   }
 }
 
@@ -159,10 +209,9 @@ export async function runJob(role: 'worker' | 'chaos') {
     const result =
       role === 'chaos'
         ? await chaos(options, signal, metrics)
-        : await workload(options, signal, metrics, async (client) => {
-            await bounded(waitForAdapter(client, signal), 35000);
-            await barrier(signal, count);
-          });
+        : await workload(options, signal, metrics, () =>
+            prepareWorker(signal, count),
+          );
     const summary = {
       ...result,
       clientId,
@@ -179,6 +228,20 @@ export async function runJob(role: 'worker' | 'chaos') {
     writeFileSync('/dev/termination-log', message);
     console.log(message);
     process.exitCode = ['PASS', 'DEGRADED'].includes(result.verdict) ? 0 : 1;
+  } catch (error) {
+    const failure = {
+      clientId,
+      runId,
+      verdict: 'INCOMPLETE',
+      stopped: signal.aborted,
+      error:
+        error instanceof StartupError
+          ? error.message
+          : 'Job failed (' + errorDiagnostic(error).errorType + ')',
+    };
+
+    writeFileSync('/dev/termination-log', JSON.stringify(failure));
+    throw error;
   } finally {
     server.close();
     process.off('SIGTERM', cancel);

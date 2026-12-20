@@ -102,23 +102,21 @@ export async function bounded<T>(promise: Promise<T>, ms: number) {
   }
 }
 
+export function createWorkerClient() {
+  return KurrentDBClient.connectionString(
+    'kurrentdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000',
+  );
+}
+
 export async function workload(
   o: WorkloadOptions,
   signal: AbortSignal,
   metrics: Metrics,
-  prepare?: (client: KurrentDBClient) => Promise<void>,
+  connect: () =>
+    | Promise<KurrentDBClient>
+    | KurrentDBClient = createWorkerClient,
 ) {
-  const client = KurrentDBClient.connectionString(
-    'kurrentdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000',
-  );
-
-  try {
-    await prepare?.(client);
-  } catch (error) {
-    await bounded(client.dispose(), 5000);
-    throw error;
-  }
-
+  const client = await connect();
   const journal = artifacts(o);
   const start = Date.now();
   const end = start + o.durationSeconds * 1000;

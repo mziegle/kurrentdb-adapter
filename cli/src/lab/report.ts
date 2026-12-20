@@ -10,6 +10,7 @@ export const exitCodes = {
 };
 type Verdict = keyof typeof exitCodes;
 export type Result = {
+  error?: string;
   runId: string;
   clientId: string;
   verdict: string;
@@ -201,7 +202,11 @@ const escape = (s: string) =>
     .replaceAll('"', '&quot;');
 
 export function render(report: Report, format: string) {
-  const rows = report.workers.map((w) => [w.id, w.verdict, w.state]);
+  const rows = report.workers.map((w) => [
+    w.id,
+    w.verdict,
+    w.result?.error ?? w.state,
+  ]);
 
   if (!rows.length || report.error) {
     rows.push(['run', report.verdict, report.error ?? 'Missing results']);
