@@ -17,8 +17,11 @@ test('bounds only the dedicated notification client, not transaction sockets', a
       connectTimeoutMS: 2000,
       socketTimeoutMS: 5000,
       serverSelectionTimeoutMS: 20_000,
-      waitQueueTimeoutMS: 2000,
+      waitQueueTimeoutMS: 5000,
     });
+    expect(db.client.options.waitQueueTimeoutMS).toBeGreaterThan(
+      db.client.options.connectTimeoutMS,
+    );
     expect(writer.options).toMatchObject({
       socketTimeoutMS: 0,
       serverSelectionTimeoutMS: 30_000,

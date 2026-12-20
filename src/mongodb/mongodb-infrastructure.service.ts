@@ -82,7 +82,9 @@ export class MongoInfrastructureService {
       connectTimeoutMS: 2000,
       socketTimeoutMS: 5000,
       serverSelectionTimeoutMS: 20_000,
-      waitQueueTimeoutMS: 2000,
+      // Checkout includes the handshake. Let a former primary's connection
+      // time out first so the driver can retry on the newly elected primary.
+      waitQueueTimeoutMS: 5000,
     });
 
     return this.subscriptionClient.db(this.databaseName);
