@@ -22,16 +22,56 @@ export type Result = {
   ackEvents?: number;
   reads?: number;
 };
+type ContainerStatus = {
+  name: string;
+  image?: string;
+  state: {
+    waiting?: { reason?: string };
+    terminated?: { message?: string; exitCode: number };
+  };
+};
 export type Pod = {
   metadata: { labels: Record<string, string> };
   status: {
     phase: string;
-    containerStatuses?: {
-      name: string;
-      state: { terminated?: { message?: string; exitCode: number } };
-    }[];
+    initContainerStatuses?: ContainerStatus[];
+    containerStatuses?: ContainerStatus[];
   };
 };
+
+const imageErrors = new Set([
+  'ErrImagePull',
+  'ImagePullBackOff',
+  'InvalidImageName',
+  'ErrImageNeverPull',
+]);
+
+export function imageIssues(pods: Pod[]) {
+  const issues = new Set<string>();
+
+  for (const { status } of pods) {
+    const containers = [
+      ...(status.initContainerStatuses ?? []),
+      ...(status.containerStatuses ?? []),
+    ];
+
+    for (const container of containers) {
+      const reason = container.state.waiting?.reason;
+
+      if (reason && imageErrors.has(reason)) {
+        issues.add(reason + ' (' + (container.image ?? container.name) + ')');
+      }
+    }
+  }
+
+  if (issues.size) {
+    return (
+      [...issues].sort().join(', ') +
+      '. Check registry access or import local images into the cluster. See deploy/README.md.'
+    );
+  }
+}
+
 export type Job = {
   metadata: { name: string };
   status?: { conditions?: { type: string; status: string }[] };

@@ -2,6 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { StreamNotFoundError } from '@kurrent/kurrentdb-client';
+import { waitForAdapter } from '../../dist/lab/worker/job.js';
+
+test('startup retries an unavailable proxy before accepting a missing probe stream', async () => {
+  let attempts = 0;
+  const client = {
+    readStream(stream, options) {
+      assert.equal(options.maxCount, 1);
+      attempts++;
+
+      if (attempts === 1) {
+        throw Object.assign(new Error('Unavailable'), { code: 14 });
+      }
+
+      throw new StreamNotFoundError(undefined, stream);
+    },
+  };
+
+  await waitForAdapter(client, AbortSignal.timeout(2000));
+  assert.equal(attempts, 2);
+  await assert.rejects(waitForAdapter(client, AbortSignal.abort()), {
+    name: 'AbortError',
+  });
+  assert.equal(attempts, 2);
+});
 
 const cli = fileURLToPath(new URL('../../dist/index.js', import.meta.url));
 

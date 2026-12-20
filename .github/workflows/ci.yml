@@ -79,13 +79,33 @@ jobs:
         with:
           cluster_name: lab
           version: v0.30.0
+      - name: Isolate lab commands to the runner's kind cluster
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/lab.kubeconfig"
+          umask 077
+          kind get kubeconfig --name lab > "$KUBECONFIG"
+          test "$(kubectl config current-context)" = kind-lab
+          kubectl get nodes -o wide
+          echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
       - name: Build and load images
         run: |
           docker build -t kurrentdb-adapter:local .
           docker build -f cli/Dockerfile --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t kcli:local .
           kind load docker-image --name lab kurrentdb-adapter:local kcli:local
       - name: Run lab smoke scenario
-        run: node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --format junit --cleanup
+        id: smoke
+        # kind-action deletes the disposable cluster after artifact collection.
+        run: node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --format junit
+      - name: Capture lab scheduling and worker failures
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: |
+          mkdir -p lab-results
+          kubectl describe nodes > lab-results/nodes.txt
+          for ns in $(kubectl get namespaces -l lab.kurrentdb/run -o jsonpath='{.items[*].metadata.name}'); do
+            kubectl -n "$ns" get events --sort-by=.lastTimestamp | tee "lab-results/$ns-events.txt"
+            kubectl -n "$ns" describe pods > "lab-results/$ns-pods.txt"
+            kubectl -n "$ns" logs -l lab.kurrentdb/run --prefix --tail=100 > "lab-results/$ns-workers.log" 2>&1 || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

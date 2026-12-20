@@ -1,5 +1,9 @@
 # kcli
 
+Before the first run, [build and import both images](../deploy/README.md#images)
+on the host running k3d. A local Docker build on the CLI machine alone does
+not make the images available to a remote cluster.
+
 Use `kcli lab list`, `kcli lab describe smoke` and `kcli lab run smoke --cleanup`
 for distributed tests. See [lab commands and scenarios](../doc/soak-testing.md).
 

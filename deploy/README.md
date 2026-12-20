@@ -22,6 +22,16 @@ Alternatively use registry images with unique tags. Set `LAB_ADAPTER_IMAGE` and
 `LAB_WORKER_IMAGE` for kcli or set `images.adapter` and `images.worker` in Helm.
 The development scenario uses only public images.
 
+## GitHub Actions
+
+The lab job creates a disposable kind cluster on the runner, builds both images
+from the checkout and loads them into that cluster. It needs no development
+cluster credentials. All five smoke workers must reach the start barrier
+together. They request 500m CPU and 1920Mi memory in total, in addition to
+the database, adapter, proxy and Kubernetes components. Each worker can use
+up to one CPU. On failure, check the `lab-results` artifact for scheduling
+events, node capacity, pod details and worker logs.
+
 ## Development and standalone deployments
 
 ```sh

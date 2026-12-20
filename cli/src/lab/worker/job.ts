@@ -1,10 +1,14 @@
 import { createServer } from 'node:http';
 import { writeFileSync, readdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  type KurrentDBClient,
+  StreamNotFoundError,
+} from '@kurrent/kurrentdb-client';
 import { loadConfig, validate, roles } from './config.js';
 import { Metrics } from './metrics.js';
 import { chaos } from './chaos.js';
-import { workload } from './workload.js';
+import { bounded, workload } from './workload.js';
 
 const {
   CLIENT_ID: clientId = '',
@@ -54,13 +58,17 @@ function settings(role: 'worker' | 'chaos') {
   };
 }
 
-async function barrier(signal: AbortSignal) {
+function participantCount() {
   const count = Number(process.env.PARTICIPANTS);
 
   if (!Number.isInteger(count) || count < 1 || count > 33) {
     throw new Error('Invalid participant count');
   }
 
+  return count;
+}
+
+async function barrier(signal: AbortSignal, count: number) {
   // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Both identifiers are validated in settings.
   writeFileSync('/artifacts/' + runId + '.ready.' + clientId, '', {
     flag: 'wx',
@@ -81,8 +89,47 @@ async function barrier(signal: AbortSignal) {
   throw new Error('Stopped before start');
 }
 
+// A ready Deployment does not guarantee that a new Job can reach the proxy yet.
+export async function waitForAdapter(
+  client: KurrentDBClient,
+  signal: AbortSignal,
+) {
+  const deadline = Date.now() + 30_000;
+
+  for (;;) {
+    signal.throwIfAborted();
+
+    try {
+      const read = client.readStream('lab-readiness-' + runId, {
+        maxCount: 1,
+        deadline: 2000,
+      });
+
+      for await (const event of read) {
+        void event;
+        break;
+      }
+
+      return;
+    } catch (error) {
+      if (error instanceof StreamNotFoundError) {
+        return;
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error('Adapter unavailable through toxiproxy before start', {
+          cause: error,
+        });
+      }
+
+      await sleep(250, undefined, { signal });
+    }
+  }
+}
+
 export async function runJob(role: 'worker' | 'chaos') {
   const options = settings(role);
+  const count = participantCount();
   const controller = new AbortController();
   const signal = controller.signal;
   const cancel = () => controller.abort();
@@ -105,11 +152,17 @@ export async function runJob(role: 'worker' | 'chaos') {
   server.listen(8080);
 
   try {
-    await barrier(signal);
+    if (role === 'chaos') {
+      await barrier(signal, count);
+    }
+
     const result =
       role === 'chaos'
         ? await chaos(options, signal, metrics)
-        : await workload(options, signal, metrics);
+        : await workload(options, signal, metrics, async (client) => {
+            await bounded(waitForAdapter(client, signal), 35000);
+            await barrier(signal, count);
+          });
     const summary = {
       ...result,
       clientId,

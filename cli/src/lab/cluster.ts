@@ -2,7 +2,13 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { aggregate, type Job, type Pod, type Report } from './report.js';
+import {
+  aggregate,
+  imageIssues,
+  type Job,
+  type Pod,
+  type Report,
+} from './report.js';
 import { root, type Plan } from './scenario.js';
 
 const local = join(root, '.tmp/helm/windows-amd64/helm.exe');
@@ -149,13 +155,22 @@ export class Cluster {
     );
     const args = ['adapter', 'deploy', ...this.args, '-f', '-'];
 
-    await execute(
-      helm,
-      ['install', ...args, '--wait', '--timeout', '8m'],
-      JSON.stringify(values),
-      signal,
-      500000,
-    );
+    const monitor = new AbortController();
+    const diagnostics = this.monitorImages(monitor.signal);
+
+    try {
+      await execute(
+        helm,
+        ['install', ...args, '--wait', '--timeout', '8m'],
+        JSON.stringify(values),
+        signal,
+        500000,
+      );
+    } finally {
+      monitor.abort();
+      await diagnostics;
+    }
+
     const manifests = await execute(
       helm,
       [
@@ -183,6 +198,34 @@ export class Cluster {
 
     if (await this.checkCancellation()) {
       throw new Error('Stopped during job creation');
+    }
+  }
+
+  private pods(signal?: AbortSignal) {
+    return kubectl<{ items: Pod[] }>(
+      [...this.args, 'get', 'pods', '-l', 'app.kubernetes.io/instance=adapter'],
+      signal,
+    );
+  }
+
+  private async monitorImages(signal: AbortSignal) {
+    let previous: string | undefined;
+
+    try {
+      while (!signal.aborted) {
+        await delay(5000, undefined, { signal });
+        const issues = imageIssues((await this.pods(signal)).items);
+
+        if (issues && issues !== previous) {
+          console.error(issues);
+        }
+
+        previous = issues;
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        console.error('Cannot inspect startup pods', error);
+      }
     }
   }
 
@@ -219,16 +262,17 @@ export class Cluster {
         [...this.args, 'get', 'jobs', ...filter],
         signal,
       ),
-      kubectl<{ items: Pod[] }>(
-        [...this.args, 'get', 'pods', ...filter],
-        signal,
-      ),
+      this.pods(signal),
     ]);
     const expected = run.plan.lab.workers.map((w) => w.id);
 
-    const report = {
+    const workers = pods.items.filter(
+      (pod) => pod.metadata.labels[label] === this.id,
+    );
+    const report: Report = {
       ...run,
-      ...aggregate(this.id, expected, jobs.items, pods.items),
+      ...aggregate(this.id, expected, jobs.items, workers),
+      error: imageIssues(pods.items),
     };
 
     if (!jobs.items.length && !(await this.checkCancellation())) {
@@ -250,7 +294,9 @@ export class Cluster {
 
     while (Date.now() < deadline) {
       const report = await this.status(run, signal);
-      const state = report.workers.map((w) => w.id + '=' + w.state).join(' ');
+      const state =
+        report.error ??
+        report.workers.map((w) => w.id + '=' + w.state).join(' ');
 
       if (last !== state) {
         console.error(state);

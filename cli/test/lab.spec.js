@@ -1,8 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { list, load, plan } from '../dist/lab/scenario.js';
-import { aggregate, exitCodes, render } from '../dist/lab/report.js';
+import {
+  aggregate,
+  exitCodes,
+  imageIssues,
+  render,
+} from '../dist/lab/report.js';
 import { namespace } from '../dist/lab/cluster.js';
+
+test('reports blocked init and app images without flagging ordinary startup', () => {
+  const waiting = (image, reason) => ({
+    image,
+    state: { waiting: { reason } },
+  });
+  const status = {
+    initContainerStatuses: [waiting('adapter:local', 'ImagePullBackOff')],
+    containerStatuses: [waiting('kcli:local', 'ErrImagePull')],
+  };
+  const message = imageIssues([{ status }, { status }]);
+
+  assert.match(message, /ImagePullBackOff \(adapter:local\)/);
+  assert.match(message, /ErrImagePull \(kcli:local\)/);
+  assert.equal(message.match(/kcli:local/g).length, 1);
+  assert.equal(
+    imageIssues([
+      {
+        status: {
+          containerStatuses: [waiting('kcli:local', 'ContainerCreating')],
+        },
+      },
+    ]),
+    undefined,
+  );
+});
 
 test('all bundled plans resolve and overrides preserve profile order', () => {
   for (const name of list()) {

@@ -106,13 +106,22 @@ export async function workload(
   o: WorkloadOptions,
   signal: AbortSignal,
   metrics: Metrics,
+  prepare?: (client: KurrentDBClient) => Promise<void>,
 ) {
-  const journal = artifacts(o);
-  const start = Date.now();
-  const end = start + o.durationSeconds * 1000;
   const client = KurrentDBClient.connectionString(
     'kurrentdb://toxiproxy:2113?tls=false&keepAliveInterval=1000&keepAliveTimeout=1000',
   );
+
+  try {
+    await prepare?.(client);
+  } catch (error) {
+    await bounded(client.dispose(), 5000);
+    throw error;
+  }
+
+  const journal = artifacts(o);
+  const start = Date.now();
+  const end = start + o.durationSeconds * 1000;
   const streams: Stream[] = Array.from(
     { length: o.parameters.streams },
     (_, index) => ({
