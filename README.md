@@ -52,9 +52,7 @@ MONGODB_DATABASE=kurrentdb_adapter \
 npm run dev
 ```
 
-The Compose setup persists data in the `mongodb-data` volume. `docker compose
-down` stops it without deleting data; add `--volumes` only when intentionally
-discarding the local databases.
+The development chart stores MongoDB data on a persistent volume. Use `npm run stop -- dev` to pause the cluster workloads.
 
 Use either `POSTGRES_URL`:
 
@@ -121,41 +119,24 @@ Logs may contain sensitive data. Trace logging can include request fields and ev
 
 ## Running The Test Laboratory
 
-Development and test tooling target Node.js 24. Start the isolated MongoDB test
-laboratory, six identical idle REST clients, explicit network-chaos controller,
-and the orchestrator containing the control UI and Grafana:
+Prepare the Kubernetes context and images using the [Helm guide](deploy/README.md).
+Run a reproducible scenario with the repo CLI.
 
 ```bash
-npm run start
+npm ci --prefix cli
+node cli/dist/index.js lab list
+node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --cleanup
 ```
 
-Open `http://localhost:3000`. Startup does **not** start load or chaos. Select
-profiles independently per client, then explicitly start a coordinated test.
-Prometheus and test artifacts use named volumes; missing or incomplete results
-are not successful tests. See [the soak laboratory](doc/soak-testing.md) and
-[orchestrator and monitoring](doc/orchestrator-monitoring.md) for REST controls,
-trusted-network access, retention, fault coverage, and limitations.
-
-Stop this laboratory without deleting its volumes:
-
-```bash
-docker compose -p kurrentdb-soak -f docker-compose.soak.yml -f docker-compose.monitoring.yml down
-```
-
-The laboratory uses a single-node MongoDB replica set; this does not change the
-adapter's PostgreSQL default or establish production readiness. To use the
-previous PostgreSQL adapter-only Compose workflow instead:
-
-```bash
-npm run start:legacy
-```
-
-This builds the adapter and waits for `127.0.0.1:2113` to become healthy. Stop that
-separate development stack with `docker compose --profile container down`.
+Each run has a dedicated namespace and finite Kubernetes Jobs. The CLI writes
+JSON, JUnit and Markdown reports. Only verified PASS results return exit code
+zero. See the [lab guide](doc/soak-testing.md) for YAML scenarios, optional
+Grafana and Prometheus, chaos, status, cancellation and artifact export.
+`npm start` starts the standalone PostgreSQL adapter.
 
 ## Running The Adapter In Development
 
-Start PostgreSQL, MongoDB and KurrentDB in Docker and run the adapter with hot reload.
+Start PostgreSQL, MongoDB and KurrentDB with [Helm](deploy/README.md) and run the adapter with hot reload.
 
 ```bash
 npm ci

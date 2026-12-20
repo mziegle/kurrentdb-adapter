@@ -1,0 +1,4 @@
+adapter:
+  enabled: false
+bothDatabases: true
+reference: true

@@ -100,7 +100,11 @@ function matchesToxic(actual: Toxic, expected: Toxic) {
   );
 }
 
-export async function apply(type: string, api: ProxyApi = proxyApi) {
+export async function apply(
+  type: string,
+  api: ProxyApi = proxyApi,
+  latency = 200,
+) {
   if (!['latency', 'timeout', 'disable'].includes(type)) {
     throw new Error('Unsupported fault');
   }
@@ -112,7 +116,9 @@ export async function apply(type: string, api: ProxyApi = proxyApi) {
     stream: 'downstream',
     toxicity: 1,
     attributes:
-      type === 'latency' ? { latency: 200, jitter: 50 } : { timeout: 500 },
+      type === 'latency'
+        ? { latency, jitter: Math.min(50, latency) }
+        : { timeout: 500 },
   };
 
   if (type === 'disable') {

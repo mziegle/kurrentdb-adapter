@@ -9,14 +9,16 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "docker compose up -d --wait && nest start --watch",
-    "start": "docker compose -p kurrentdb-soak -f docker-compose.soak.yml -f docker-compose.monitoring.yml up -d --build --wait",
-    "stop": "docker compose -p kurrentdb-soak -f docker-compose.soak.yml -f docker-compose.monitoring.yml stop",
-    "start:legacy": "docker compose up -d --build --wait adapter",
+    "dev": "node deploy/run.cjs dev",
+    "start": "npm run start:postgres",
+    "stop": "node deploy/run.cjs stop",
+    "start:postgres": "node deploy/run.cjs postgres",
+    "start:mongodb": "node deploy/run.cjs mongodb",
+    "lab": "npm --prefix cli run dev -- lab",
     "test": "node scripts/run-e2e.js",
     "test:mutation": "stryker run",
     "test:mutation:targeted": "node scripts/run-mutation-tests.cjs",
-    "test:lab": "npm run build:worker && npm run build:orchestrator && npm --prefix test-lab/orchestrator/ui run build && node --test test-lab/worker/test/*.test.ts test-lab/orchestrator/*.test.ts",
+    "test:lab": "npm run build:worker && node --test test-lab/worker/test/*.test.ts",
     "unittest": "npm run test:lab && npm --prefix cli test && jest --runInBand",
     "bench": "npm --prefix cli run bench:report -- ../benchmark/local",
     "audit": "node scripts/audit.js",
@@ -26,9 +28,8 @@
     "lint:security": "oxlint -c oxlint.security.json src test cli/src cli/test scripts test-lab",
     "lint:file-size": "node scripts/check-file-size.cjs",
     "format:lab": "oxfmt \"test-lab/**/*.{js,ts,tsx}\"",
-    "lint:lab": "npm run build:worker && npm run build:orchestrator && npm run format:lab -- --check && oxlint -c test-lab/worker/.oxlintrc.json test-lab",
-    "build:worker": "tsc -p test-lab/worker/tsconfig.json",
-    "build:orchestrator": "tsc -p test-lab/orchestrator/tsconfig.json"
+    "lint:lab": "npm run build:worker && npm run format:lab -- --check && oxlint -c test-lab/worker/.oxlintrc.json test-lab",
+    "build:worker": "tsc -p test-lab/worker/tsconfig.json"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.13.4",

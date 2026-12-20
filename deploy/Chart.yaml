@@ -1,0 +1,4 @@
+apiVersion: v2
+name: kurrentdb-adapter
+description: Isolated KurrentDB adapter development and test environments
+version: 0.1.0

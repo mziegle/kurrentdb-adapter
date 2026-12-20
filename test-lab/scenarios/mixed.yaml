@@ -1,0 +1,17 @@
+name: mixed
+deployment:
+  backend: mongodb
+  adapter:
+    replicas: 1
+duration: 2m
+seed: 42
+config: default
+workloads:
+  - profile: read-heavy
+    clients: 1
+  - profile: write-heavy
+    clients: 3
+  - profile: mixed
+    clients: 1
+  - profile: subscriptions
+    clients: 1

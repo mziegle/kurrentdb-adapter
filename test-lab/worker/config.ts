@@ -108,39 +108,28 @@ export function random(seed: number) {
   };
 }
 
-export function schedule(c: LabConfig) {
-  const rng = random(c.seed);
-  const begin = c.baselineSeconds * 1000;
-  const span =
-    (c.durationSeconds - c.baselineSeconds - c.recoverySeconds) * 1000;
-
-  return ['latency', 'timeout', 'disable'].map((type, i) => {
-    const startMs = begin + Math.floor((i * span) / 3);
-
-    return {
-      type,
-      startMs,
-      endMs:
-        startMs +
-        Math.min(2000 + Math.floor(rng() * 500), Math.floor(span / 3) - 500),
-    };
-  });
-}
-
 export function loadConfig() {
   const name = process.env.LAB_CONFIG ?? 'default';
 
-  if (!['default', 'smoke'].includes(name)) {
-    throw new Error('LAB_CONFIG must be default or smoke');
+  if (!['default', 'smoke', 'soak'].includes(name)) {
+    throw new Error('LAB_CONFIG must be default, smoke or soak');
   }
 
-  return validate(
-    JSON.parse(
-      // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Only the two bundled profiles pass the allowlist above.
-      readFileSync(
-        new URL(`../profiles/${name}.json`, import.meta.url),
-        'utf8',
-      ),
-    ),
-  );
+  const file = name === 'default' ? 'default.json' : 'smoke.json';
+  const config = JSON.parse(
+    // oxlint-disable-next-line security/detect-non-literal-fs-filename -- The filename is one of two fixed bundled profiles.
+    readFileSync(new URL('../profiles/' + file, import.meta.url), 'utf8'),
+  ) as LabConfig;
+
+  if (name === 'soak') {
+    // Reserve room for readback and retries within the daily journal budget.
+    for (const profile of Object.values(config.profiles)) {
+      profile.pauseMs = 15000;
+    }
+
+    config.durationSeconds = 86400;
+    config.maxBatches = 10000;
+  }
+
+  return validate(config);
 }

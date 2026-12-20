@@ -1,0 +1,17 @@
+name: soak-24h
+deployment:
+  backend: mongodb
+  adapter:
+    replicas: 1
+duration: 24h
+seed: 42
+config: soak
+workloads:
+  - profile: read-heavy
+    clients: 1
+  - profile: write-heavy
+    clients: 3
+  - profile: mixed
+    clients: 1
+  - profile: subscriptions
+    clients: 1

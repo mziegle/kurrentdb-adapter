@@ -4,7 +4,7 @@
   "baselineSeconds": 5,
   "recoverySeconds": 10,
   "seed": 42,
-  "timeoutMs": 2000,
+  "timeoutMs": 10000,
   "maxBatches": 1000,
   "logBudgetBytes": 33554432,
   "profiles": {
@@ -36,7 +36,7 @@
       "concurrency": 1,
       "pauseMs": 100,
       "burstEvents": 128,
-      "burstEveryMs": 10000
+      "burstEveryMs": 60000
     },
     "mixed": {
       "readPercent": 50,

@@ -64,7 +64,9 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /test-lab/worker/dist/
 
-/test-lab/orchestrator/dist/
+**/node_modules/
+**/dist/
+/lab-results/
 
 # Installed external agent skills
 /.agents/skills/

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cleanup, apply } from './proxy.js';
-import { schedule, loadConfig } from './config.js';
+import { loadConfig } from './config.js';
 import { artifacts } from './artifacts.js';
 
 import type { Metrics } from './metrics.js';
@@ -18,7 +18,17 @@ export async function chaos(
     durationSeconds: o.durationSeconds,
     seed: o.seed,
   };
-  const windows = schedule(config);
+  const windows = JSON.parse(process.env.FAULT_WINDOWS ?? '[]') as {
+    type: string;
+    startMs: number;
+    endMs: number;
+    latency: number;
+  }[];
+
+  if (!windows.length) {
+    throw new Error('Empty chaos plan');
+  }
+
   let restored = false;
   let failed = false;
 
@@ -55,7 +65,11 @@ export async function chaos(
       restored = false;
 
       try {
-        await apply(window.type);
+        if (Date.now() >= start + window.endMs) {
+          throw new Error('Missed fault window');
+        }
+
+        await apply(window.type, undefined, window.latency);
         metrics.active = window.type;
         metrics.action(window.type, 'applied');
         log({ kind: 'fault-applied', fault: window.type });

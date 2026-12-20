@@ -156,30 +156,7 @@ export async function workload(
   let observerStop = false;
   let checkpoint = -1n;
   const report = () => ({ ...m, elapsedSeconds: (Date.now() - start) / 1000 });
-  let progressPending = false;
-  let lastProgress = 0;
-
-  const progress = () => {
-    if (
-      !process.connected ||
-      !process.send ||
-      progressPending ||
-      Date.now() - lastProgress < 250
-    ) {
-      return;
-    }
-
-    progressPending = true;
-    lastProgress = Date.now();
-    process.send({ type: 'progress', metrics: report() }, () => {
-      progressPending = false;
-    });
-  };
-
-  const log = (r: Record<string, unknown>) => {
-    journal.log(r);
-    progress();
-  };
+  const log = journal.log;
 
   // Credit a reserved logical range exactly once, independently of ACK revisions.
   function fulfillBurst(burst: Burst | null, count: number, resolved = false) {
@@ -697,7 +674,7 @@ export async function workload(
       options: o,
       startedAt: new Date(start).toISOString(),
       limitations: [
-        'single-node MongoDB; not HA',
+        'single-node database; not HA',
         'synthetic JSON payload',
         'no adapter restart/election/disk faults',
       ],

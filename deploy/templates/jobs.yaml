@@ -1,0 +1,54 @@
+{{- if and .Values.lab.enabled .Values.lab.runId (not .Values.paused) }}
+{{- $lab := .Values.lab }}
+{{- range $worker := $lab.workers }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $worker.id }}
+  labels:
+    lab.kurrentdb/run: {{ $lab.runId }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ add $lab.duration 240 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/name: {{ $worker.id }}
+        lab.kurrentdb/run: {{ $lab.runId }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: worker
+          image: {{ $.Values.images.worker }}
+          env:
+            - {name: RUN_ID, value: {{ $lab.runId | quote }}}
+            - {name: CLIENT_ID, value: {{ $worker.id | quote }}}
+            - {name: LAB_CONFIG, value: {{ $lab.config | quote }}}
+            - {name: PROFILE, value: {{ $worker.profile | quote }}}
+            - {name: DURATION_SECONDS, value: {{ $lab.duration | quote }}}
+            - {name: SEED, value: {{ $lab.seed | quote }}}
+            - {name: PARTICIPANTS, value: {{ len $lab.workers | quote }}}
+            - {name: CONCURRENCY, value: {{ default "" $worker.concurrency | quote }}}
+            - {name: FAULT_WINDOWS, value: {{ $lab.windows | toJson | quote }}}
+          resources:
+            limits: {cpu: "1", memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: artifacts, mountPath: /artifacts}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim: {claimName: artifacts}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+{{- end }}
+{{- end }}

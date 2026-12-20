@@ -1,0 +1,67 @@
+{{- if not (has .Values.backend (list "postgres" "mongodb")) }}
+{{ fail "backend must be postgres or mongodb" }}
+{{- end }}
+{{- if or .Values.bothDatabases (eq .Values.backend "postgres") }}
+{{ include "service" (dict "root" . "name" "postgres" "ports" (list 5432)) }}
+{{ include "volume" (dict "root" . "name" "postgres-data") }}
+{{ include "deployment" (dict "root" . "name" "postgres") }}
+      containers:
+        - name: postgres
+          image: {{ .Values.images.postgres }}
+          env:
+            - {name: POSTGRES_DB, value: kurrentdb_adapter}
+            - {name: POSTGRES_PASSWORD, value: postgres}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, postgres, -d, kurrentdb_adapter]
+            periodSeconds: 3
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+{{- end }}
+{{- if or .Values.bothDatabases (eq .Values.backend "mongodb") }}
+{{ include "service" (dict "root" . "name" "mongodb" "ports" (list 27017)) }}
+{{ include "service" (dict "root" . "name" "mongodb-rs" "ports" (list 27017) "bootstrap" true) }}
+{{ include "volume" (dict "root" . "name" "mongodb-data") }}
+{{ include "deployment" (dict "root" . "name" "mongodb") }}
+      hostname: mongodb-rs
+      containers:
+        - name: mongodb
+          image: {{ .Values.images.mongodb }}
+          args: [mongod, --replSet, rs0, --bind_ip_all]
+          readinessProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --eval
+                - |
+                  if (db.hello().isWritablePrimary) quit(0)
+                  try { rs.status() } catch (error) {
+                    if (error.code !== 94) throw error
+                    rs.initiate({_id:'rs0', members:[{_id:0, host:'mongodb-rs:27017'}]})
+                  }
+                  quit(1)
+            timeoutSeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-data}
+{{- end }}
+{{- if .Values.reference }}
+{{ include "service" (dict "root" . "name" "kurrentdb" "ports" (list 2113)) }}
+{{ include "deployment" (dict "root" . "name" "kurrentdb") }}
+      containers:
+        - name: kurrentdb
+          image: {{ .Values.images.kurrentdb }}
+          env:
+            - {name: KURRENTDB_INSECURE, value: "true"}
+            - {name: KURRENTDB_ENABLE_ATOM_PUB_OVER_HTTP, value: "true"}
+          readinessProbe:
+            httpGet: {path: /health/live, port: 2113}
+{{- end }}

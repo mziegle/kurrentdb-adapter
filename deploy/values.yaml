@@ -1,0 +1,29 @@
+backend: postgres
+adapter:
+  enabled: true
+  replicas: 1
+  env: {}
+bothDatabases: false
+reference: false
+paused: false
+lab:
+  enabled: false
+  monitoring: false
+  config: default
+  runId: ""
+  workers: []
+  windows: []
+  retention: 24h
+  retentionSize: 512MB
+storage:
+  size: 2Gi
+  artifactsAccessMode: ReadWriteOnce
+images:
+  adapter: kurrentdb-adapter:local
+  worker: kurrentdb-soak-client:local
+  grafana: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+  postgres: postgres:16-alpine
+  mongodb: mongo:7.0.31
+  kurrentdb: docker.kurrent.io/kurrent-latest/kurrentdb:latest
+  toxiproxy: ghcr.io/shopify/toxiproxy:2.12.0
+  prometheus: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c

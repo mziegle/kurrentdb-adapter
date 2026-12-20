@@ -1,0 +1,81 @@
+{{- if .Values.lab.monitoring }}
+{{- if not .Values.lab.enabled }}{{ fail "apply monitoring.yaml after soak.yaml" }}{{ end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+data:
+  prometheus.yml: |
+{{ tpl (.Files.Get "files/prometheus.yml") . | indent 4 }}
+{{ include "volume" (dict "root" . "name" "prometheus-data") }}
+{{ include "service" (dict "root" . "name" "prometheus" "ports" (list 9090)) }}
+{{ include "deployment" (dict "root" . "name" "prometheus") }}
+      securityContext: {fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: {{ .Values.images.prometheus }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ .Values.lab.retention }}
+            - --storage.tsdb.retention.size={{ .Values.lab.retentionSize }}
+            - --no-web.enable-lifecycle
+          readinessProbe:
+            httpGet: {port: 9090, path: /-/ready}
+          resources:
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus}
+            - {name: data, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: prometheus}
+        - name: data
+          persistentVolumeClaim: {claimName: prometheus-data}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana
+data:
+  lab.json: |
+{{ .Files.Get "files/dashboards/lab.json" | indent 4 }}
+  lab.yml: |
+{{ .Files.Get "files/provisioning/dashboards/lab.yml" | indent 4 }}
+  prometheus.yml: |
+{{ .Files.Get "files/provisioning/datasources/prometheus.yml" | indent 4 }}
+{{ include "volume" (dict "root" . "name" "grafana-data") }}
+{{ include "service" (dict "root" . "name" "grafana" "ports" (list 3000)) }}
+{{ include "deployment" (dict "root" . "name" "grafana") }}
+      securityContext: {fsGroup: 472}
+      containers:
+        - name: grafana
+          image: {{ .Values.images.grafana }}
+          readinessProbe:
+            httpGet: {port: 3000, path: /api/health}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}
+            - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}
+            - {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}
+            - {name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION, value: "true"}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/grafana}
+            - {name: config, subPath: lab.json, mountPath: /etc/grafana/dashboards/lab.json}
+            - {name: config, subPath: lab.yml, mountPath: /etc/grafana/provisioning/dashboards/lab.yml}
+            - {name: config, subPath: prometheus.yml, mountPath: /etc/grafana/provisioning/datasources/prometheus.yml}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: grafana-data}
+        - name: config
+          configMap: {name: grafana}
+{{- end }}

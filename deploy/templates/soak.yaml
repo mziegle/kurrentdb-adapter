@@ -1,0 +1,48 @@
+{{- if .Values.lab.enabled }}
+{{- if not .Values.adapter.enabled }}{{ fail "lab requires adapter.enabled" }}{{ end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: toxiproxy
+data:
+  proxies.json: |
+{{ .Files.Get "files/proxies.json" | indent 4 }}
+{{ include "service" (dict "root" . "name" "toxiproxy" "ports" (list 8474 2113)) }}
+{{ include "deployment" (dict "root" . "name" "toxiproxy") }}
+      containers:
+        - name: toxiproxy
+          image: {{ .Values.images.toxiproxy }}
+          args: [-host=0.0.0.0, -config=/config/proxies.json]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            tcpSocket: {port: 8474}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+      volumes:
+        - name: config
+          configMap: {name: toxiproxy}
+{{ include "volume" (dict "root" . "name" "artifacts" "mode" .Values.storage.artifactsAccessMode) }}
+{{- if .Values.lab.monitoring }}
+{{- range $worker := .Values.lab.workers }}
+{{ include "service" (dict "root" $ "name" $worker.id "ports" (list 8080)) }}
+{{- end }}
+{{- end }}
+{{ include "deployment" (dict "root" . "name" "artifacts") }}
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: artifacts
+          image: {{ .Values.images.worker }}
+          command: [node, -e, "setInterval(() => {}, 60000)"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /artifacts, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: artifacts}
+{{- end }}

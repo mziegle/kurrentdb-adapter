@@ -14,7 +14,7 @@ export function artifacts(options: {
   logBudgetBytes: number;
 }) {
   if (
-    !/^(client-[1-6]|chaos)$/.test(options.clientId) ||
+    !/^(client-([1-9]|[12]\d|3[0-2])|chaos)$/.test(options.clientId) ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/.test(options.runId)
   ) {
     throw new Error('Invalid artifact identity');

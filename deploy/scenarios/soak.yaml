@@ -1,0 +1,3 @@
+backend: mongodb
+lab:
+  enabled: true

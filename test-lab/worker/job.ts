@@ -1,134 +1,134 @@
-import 'reflect-metadata';
-import { Injectable, Module } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { createServer } from 'node:http';
+import { writeFileSync, readdirSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { loadConfig, validate, roles } from './config.js';
 import { Metrics } from './metrics.js';
-import { workload, type WorkloadOptions } from './workload.js';
 import { chaos } from './chaos.js';
+import { workload } from './workload.js';
 
-type StartMessage = {
-  type: 'start';
-  options: WorkloadOptions;
-  role: 'client' | 'chaos';
-};
+const {
+  CLIENT_ID: clientId = '',
+  RUN_ID: runId = '',
+  PROFILE: name = '',
+} = process.env;
+const controller = new AbortController();
+const signal = controller.signal;
 
-@Injectable()
-class WorkerService {
-  private readonly controller = new AbortController();
+process.once('SIGTERM', () => controller.abort());
+process.once('SIGINT', () => controller.abort());
 
-  stop(): void {
-    this.controller.abort();
+function settings() {
+  if (
+    !/^(client-([1-9]|[12]\d|3[0-2])|chaos)$/.test(clientId) ||
+    !/^r-[a-f0-9]{16}$/.test(runId)
+  ) {
+    throw new Error('Invalid job identity');
   }
 
-  async run(message: StartMessage): Promise<void> {
-    const metrics = new Metrics(message.options.clientId);
-    let snapshotPending = false;
+  if (![...roles, 'subscriptions'].includes(name)) {
+    throw new Error('Unknown profile');
+  }
 
-    const snapshot = () => {
-      if (!process.connected || snapshotPending || !process.send) {
-        return;
-      }
+  const config = loadConfig();
+  const parameters = config.profiles[name === 'subscriptions' ? 'mixed' : name];
 
-      snapshotPending = true;
-      process.send(
-        {
-          type: 'snapshot',
-          metrics: { ...metrics, counts: [...metrics.counts] },
-        },
-        () => {
-          snapshotPending = false;
-        },
-      );
-    };
+  if (process.env.CONCURRENCY) {
+    parameters.concurrency = Number(process.env.CONCURRENCY);
+    parameters.streams = Math.max(parameters.streams, parameters.concurrency);
+  }
 
-    const timer = setInterval(snapshot, 250);
-    let code = 0;
+  const { durationSeconds, seed, timeoutMs, maxBatches, logBudgetBytes } =
+    validate({
+      ...config,
+      durationSeconds: Number(process.env.DURATION_SECONDS),
+      seed: Number(process.env.SEED),
+    });
 
-    try {
-      const result = await (message.role === 'chaos' ? chaos : workload)(
-        message.options,
-        this.controller.signal,
-        metrics,
-      );
+  return {
+    clientId,
+    runId,
+    name,
+    parameters,
+    durationSeconds,
+    seed,
+    timeoutMs,
+    maxBatches,
+    logBudgetBytes,
+  };
+}
 
-      snapshot();
+async function barrier() {
+  const count = Number(process.env.PARTICIPANTS);
 
-      if (process.connected && process.send) {
-        process.send({ type: 'result', result });
-      }
-    } catch {
-      code = 1;
+  if (!Number.isInteger(count) || count < 1 || count > 33) {
+    throw new Error('Invalid participant count');
+  }
 
-      if (process.connected && process.send) {
-        process.send({
-          type: 'result',
-          result: {
-            verdict: 'INCOMPLETE',
-            error: 'Worker failed; consult ledger',
-          },
-        });
-      }
-    } finally {
-      clearInterval(timer);
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- Both identifiers are validated in settings.
+  writeFileSync('/artifacts/' + runId + '.ready.' + clientId, '', {
+    flag: 'wx',
+  });
 
-      if (process.connected) {
-        process.disconnect();
-      }
+  while (!signal.aborted) {
+    const files = readdirSync('/artifacts').filter((file) =>
+      file.startsWith(runId + '.ready.'),
+    );
+
+    if (files.length === count) {
+      return;
     }
 
-    process.exit(code);
+    await sleep(100);
+  }
+
+  throw new Error('Stopped before start');
+}
+
+async function main() {
+  const options = settings();
+  const metrics = new Metrics(clientId);
+  const server = createServer((req, res) => {
+    if (req.url !== '/metrics') {
+      res.writeHead(404).end();
+
+      return;
+    }
+
+    res
+      .writeHead(200, { 'content-type': 'text/plain; version=0.0.4' })
+      .end(metrics.text(signal.aborted ? 'stopping' : 'running'));
+  });
+
+  server.listen(8080);
+
+  try {
+    await barrier();
+    const result =
+      clientId === 'chaos'
+        ? await chaos(options, signal, metrics)
+        : await workload(options, signal, metrics);
+    const summary = {
+      ...result,
+      clientId,
+      runId,
+      streams: undefined,
+      windows: undefined,
+    };
+    const message = JSON.stringify(summary);
+
+    if (Buffer.byteLength(message) > 4096) {
+      throw new Error('Oversized termination summary');
+    }
+
+    writeFileSync('/dev/termination-log', message);
+    console.log(message);
+    process.exitCode = ['PASS', 'DEGRADED'].includes(result.verdict) ? 0 : 1;
+  } finally {
+    server.close();
   }
 }
 
-@Module({ providers: [WorkerService] })
-class WorkerModule {}
-
-const appPromise = NestFactory.createApplicationContext(WorkerModule, {
-  logger: false,
+void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'Worker failure');
+  process.exitCode = 1;
 });
-let stopped = false;
-let started = false;
-
-function stop(): void {
-  stopped = true;
-  void appPromise.then((app) => app.get(WorkerService).stop());
-}
-
-process.on('message', (message: StartMessage | { type: 'stop' }) => {
-  if (message.type === 'stop') {
-    stop();
-
-    return;
-  }
-
-  if (message.type !== 'start' || started) {
-    return;
-  }
-
-  started = true;
-  void appPromise
-    .then((app) => {
-      const worker = app.get(WorkerService);
-
-      if (stopped) {
-        worker.stop();
-      }
-
-      return worker.run(message);
-    })
-    .catch(() => {
-      if (process.connected && process.send) {
-        process.send({
-          type: 'result',
-          result: {
-            verdict: 'INCOMPLETE',
-            error: 'Worker initialization failed',
-          },
-        });
-        process.disconnect();
-      }
-
-      process.exitCode = 1;
-    });
-});
-process.on('SIGTERM', stop);
-process.on('SIGINT', stop);

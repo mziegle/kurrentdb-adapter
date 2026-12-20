@@ -10,7 +10,8 @@ User-facing adapter information lives in [README.md](README.md).
 
 - Node.js 24
 - npm
-- Docker with Compose for development and Testcontainers-based system tests
+- Helm and kubectl with a [test cluster](deploy/README.md)
+- Docker for image builds and Testcontainers-based system tests
 
 ### Install
 
@@ -23,8 +24,9 @@ npm ci --prefix cli
 
 | Command | What it runs |
 | --- | --- |
-| `npm run dev` | Starts PostgreSQL, MongoDB and KurrentDB with Docker Compose, then runs the adapter in watch mode. |
-| `npm run start` | Builds the adapter image from the working tree and runs it with local PostgreSQL. |
+| `npm run dev` | Starts PostgreSQL, MongoDB and KurrentDB with Helm, then runs the adapter in watch mode. |
+| `npm run start` | Starts the PostgreSQL adapter on Kubernetes and forwards port 2113. |
+| `npm run lab -- run smoke --cleanup` | Runs the [Kubernetes smoke scenario](doc/soak-testing.md) and removes the test namespace. |
 | `npm test` | Builds the adapter image and runs the Docker-backed system tests, including the shared Streams contract against the adapter and reference KurrentDB. |
 | `npm run unittest` | Runs the adapter and CLI unit tests. |
 | `npm run test:mutation` | Runs StrykerJS with the BatchAppend, group commit, and scavenge safety unit suites. |
@@ -59,8 +61,7 @@ scavenge opt-in with a truthy value. It applies one mutation at a time in a
 temporary copy of the working tree. Each baseline must pass, and the runner
 fails if a curated mutation survives or yields an inconclusive result.
 
-Use Ctrl+C to stop the adapter. Run `docker compose down` to stop the
-database containers and keep their volumes.
+Use Ctrl+C to stop the adapter. Run `npm run stop -- dev` to scale the development services to zero and keep their volumes.
 
 Run benchmarks in a second terminal while `npm run dev` is running. Use
 `npm run bench -- --fast` for a shorter run. Set `BENCH_TARGET_CONNECTION_STRING`

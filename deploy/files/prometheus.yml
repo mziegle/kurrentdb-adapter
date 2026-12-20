@@ -1,0 +1,26 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  {{- $clients := list }}
+  {{- $chaos := false }}
+  {{- range .Values.lab.workers }}
+    {{- if eq .id "chaos" }}
+      {{- $chaos = true }}
+    {{- else }}
+      {{- $clients = append $clients (printf "%s:8080" .id) }}
+    {{- end }}
+  {{- end }}
+  {{- if $clients }}
+  - job_name: lab-clients
+    static_configs:
+      - targets: {{ $clients | toJson }}
+  {{- end }}
+  {{- if $chaos }}
+  - job_name: lab-chaos
+    static_configs:
+      - targets: ['chaos:8080']
+  {{- end }}
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

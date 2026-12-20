@@ -28,10 +28,9 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             cli/package-lock.json
-            test-lab/orchestrator/ui/package-lock.json
 
       - name: Install dependencies
-        run: npm ci && npm ci --prefix cli && npm ci --prefix test-lab/orchestrator/ui
+        run: npm ci && npm ci --prefix cli
 
       - name: Lint
         run: npm run lint:file-size && npm run lint && npm run lint:security
@@ -40,7 +39,7 @@ jobs:
         run: npx --no-install nest build
 
       - name: Run unit tests
-        run: npm run unittest && npm test --prefix test-lab/orchestrator/ui
+        run: npm run unittest
 
       - name: Pull end-to-end test images
         run: |
@@ -62,9 +61,40 @@ jobs:
           CI: true
         run: npm test
 
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+      - run: npm ci --prefix cli
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: lab
+          version: v0.30.0
+      - name: Build and load images
+        run: |
+          docker build -t kurrentdb-adapter:local .
+          docker build -f Dockerfile.soak --build-arg LAB_BUILD_REVISION="$GITHUB_SHA" -t kurrentdb-soak-client:local .
+          kind load docker-image --name lab kurrentdb-adapter:local kurrentdb-soak-client:local
+      - name: Run lab smoke scenario
+        run: node cli/dist/index.js lab run smoke --timeout 8m --output lab-results --format junit --cleanup
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-results
+          path: lab-results/
+
   publish_container:
     if: github.event_name == 'push'
-    needs: test
+    needs: [test, lab]
     runs-on: ubuntu-latest
     env:
       GHCR_IMAGE: ghcr.io/${{ github.repository }}

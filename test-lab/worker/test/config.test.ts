@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validate, schedule } from '../dist/config.js';
+import { validate, loadConfig } from '../dist/config.js';
 const base = {
   version: 1,
   durationSeconds: 30,
@@ -55,15 +55,25 @@ test('validates finite bounded workload and rejects unknown fields', () => {
   }
 });
 
-test('seeded schedule stays inside chaos window and reserves recovery', () => {
-  const a = schedule(validate(base));
+test('day-long profile fits the bounded batch count', () => {
+  const saved = process.env.LAB_CONFIG;
 
-  assert.deepEqual(a, schedule(validate(base)));
-  assert.equal(a.length, 3);
+  try {
+    process.env.LAB_CONFIG = 'soak';
+    const config = loadConfig();
 
-  for (const f of a) {
-    assert.ok(f.startMs >= 5000);
-    assert.ok(f.endMs <= 20000);
-    assert.ok(f.endMs > f.startMs);
+    for (const profile of Object.values(config.profiles)) {
+      assert.ok(
+        ((config.durationSeconds * 1000) / profile.pauseMs) *
+          profile.concurrency <
+          config.maxBatches,
+      );
+    }
+  } finally {
+    if (saved === undefined) {
+      delete process.env.LAB_CONFIG;
+    } else {
+      process.env.LAB_CONFIG = saved;
+    }
   }
 });

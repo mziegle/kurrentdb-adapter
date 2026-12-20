@@ -1,0 +1,34 @@
+{{- if .Values.adapter.enabled }}
+{{- if lt (int .Values.adapter.replicas) 1 }}{{ fail "adapter.replicas must be positive" }}{{ end }}
+{{ include "service" (dict "root" . "name" "adapter" "ports" (list 2113)) }}
+{{ include "deployment" (dict "root" . "name" "adapter" "replicas" .Values.adapter.replicas) }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.images.adapter }}
+          command:
+            - node
+            - -e
+            - |
+              const connect = () => require('node:net')
+                .connect({{ ternary 5432 27017 (eq .Values.backend "postgres") }}, '{{ .Values.backend }}', () => process.exit(0))
+                .on('error', () => setTimeout(connect, 1000))
+              connect()
+      containers:
+        - name: adapter
+          image: {{ .Values.images.adapter }}
+          readinessProbe:
+            httpGet: {port: 2113, path: /health/live}
+            periodSeconds: 3
+          env:
+            - {name: EVENT_STORE_BACKEND, value: {{ .Values.backend }}}
+            {{- if eq .Values.backend "postgres" }}
+            - {name: POSTGRES_HOST, value: postgres}
+            {{- else }}
+            - {name: MONGODB_URI, value: "mongodb://mongodb:27017/?replicaSet=rs0&w=majority&journal=true"}
+            - {name: MONGODB_DATABASE, value: {{ ternary "soak" "kurrentdb_adapter" .Values.lab.enabled }}}
+            {{- end }}
+            {{- range $key, $value := .Values.adapter.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+{{- end }}

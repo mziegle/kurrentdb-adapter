@@ -255,6 +255,7 @@ Prints the effective endpoint configuration and where each value came from.`,
 Usage:
   kcli ping [--json]
   kcli bench report [output-path] [--fast]
+  kcli lab <list|describe|run|status|watch|logs|report|stop|clean> [options]
   kcli trace [--proxy-port <port>] [--proxy-host <host>] [--upstream-port <port>] [--upstream-host <host>] [--verbose <info|debug>] [--suppress-http-paths <paths>] [--suppress-http2-frame-types <types>] [--suppress-http1-headers] [--suppress-http1-bodies] [--no-default-suppressions]
   kcli stream read <stream> [--from <revision>] [--limit <count>] [--json]
   kcli stream append <stream> --type <event-type> --data <json|@file|-> [--metadata <json|@file|->] [--expected-revision <any|no_stream|stream_exists|revision>] [--json]
@@ -381,6 +382,22 @@ function getPackageJsonCandidates(): string[] {
 }
 
 export async function runProgram(argv: string[]): Promise<void> {
+  if (argv[0] === 'lab') {
+    try {
+      const { lab } = await import('../lab/command.js');
+
+      await lab(argv.slice(1));
+    } catch (error) {
+      throw new CliError(error instanceof Error ? error.message : String(error), 4);
+    }
+
+    return;
+  }
+
+  return runClientProgram(argv);
+}
+
+async function runClientProgram(argv: string[]): Promise<void> {
   const parsed = parseArgs(argv);
   const [group, action, target] = parsed.positionals;
   const helpCommand = resolveHelpCommand(parsed.positionals);

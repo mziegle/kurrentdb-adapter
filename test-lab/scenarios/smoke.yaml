@@ -1,0 +1,19 @@
+name: smoke
+deployment:
+  backend: mongodb
+  adapter:
+    replicas: 1
+duration: 45s
+seed: 42
+config: smoke
+workloads:
+  - profile: read-heavy
+    clients: 1
+  - profile: write-heavy
+    clients: 1
+  - profile: burst
+    clients: 1
+  - profile: mixed
+    clients: 1
+  - profile: subscriptions
+    clients: 1

@@ -1,5 +1,8 @@
 # kcli
 
+Use `kcli lab list`, `kcli lab describe smoke` and `kcli lab run smoke --cleanup`
+for distributed tests. See [lab commands and scenarios](../doc/soak-testing.md).
+
 Developer-focused TypeScript CLI/TUI for working with a KurrentDB/EventStoreDB-compatible endpoint.
 
 ## What it supports

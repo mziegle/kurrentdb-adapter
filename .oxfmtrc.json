@@ -8,7 +8,6 @@
   "ignorePatterns": [
     "generated/**",
     "src/interfaces/**",
-    "test-lab/worker/dist/**",
-    "test-lab/orchestrator/dist/**"
+    "test-lab/worker/dist/**"
   ]
 }

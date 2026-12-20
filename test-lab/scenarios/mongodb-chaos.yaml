@@ -1,0 +1,21 @@
+name: mongodb-chaos
+deployment:
+  backend: mongodb
+  adapter:
+    replicas: 1
+duration: 2m
+seed: 42
+config: default
+workloads:
+  - profile: read-heavy
+    clients: 1
+  - profile: write-heavy
+    clients: 3
+  - profile: mixed
+    clients: 1
+  - profile: subscriptions
+    clients: 1
+chaos:
+  - { type: latency, after: 25s, duration: 5s, latency: 200ms }
+  - { type: timeout, after: 45s, duration: 5s }
+  - { type: disconnect, after: 70s, duration: 5s }
