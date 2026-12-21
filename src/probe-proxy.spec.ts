@@ -576,7 +576,9 @@ it('keeps an established HTTP/2 connection open past the preface deadline', asyn
   const upstream = http2.createServer();
 
   upstream.on('stream', (stream) => {
-    stream.respond({ ':status': 200 });
+    (stream as import('node:http2').ServerHttp2Stream).respond({
+      ':status': 200,
+    });
     stream.end('ok');
   });
   upstream.listen(0, '127.0.0.1');

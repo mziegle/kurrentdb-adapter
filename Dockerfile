@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS deps
+FROM node:26-bookworm-slim AS deps
 WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
@@ -12,7 +12,7 @@ COPY src ./src
 COPY proto ./proto
 RUN npx --no-install nest build
 
-FROM node:24-bookworm-slim AS production
+FROM node:26-bookworm-slim AS production
 WORKDIR /app
 
 ENV NODE_ENV=production

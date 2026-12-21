@@ -1,7 +1,7 @@
 # Kubernetes test environments
 
 Check `kubectl config current-context` and `kubectl get nodes` first. Use a trusted
-test cluster with a default StorageClass, kubectl and Helm 3. Use Node.js 24.
+test cluster with a default StorageClass, kubectl and Helm 3. Use Node.js 26.
 Run commands from the repository root. Set `HELM` if Helm is outside PATH.
 
 ## Images

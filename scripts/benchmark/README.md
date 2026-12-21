@@ -1,6 +1,6 @@
 # Single-stream burst checkpoint
 
-Run from the repository root with **Node 24** and dependencies installed via
+Run from the repository root with **Node 26** and dependencies installed via
 `npm ci`. This small external-endpoint harness complements `kcli bench report`:
 that command runs its existing scenario/report workflow; this harness controls
 one pre-generated, sequential single-stream burst without provisioning services.

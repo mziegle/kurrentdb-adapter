@@ -424,7 +424,7 @@ export function createTracer(options: TraceOptions): {
     upstreamSocket.connect(upstreamPort, upstreamHost);
 
     clientSocket.on('data', (chunk) => {
-      clientSniffer.push(chunk);
+      clientSniffer.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
 
       if (!upstreamSocket.write(chunk)) {
         clientSocket.pause();
@@ -434,7 +434,7 @@ export function createTracer(options: TraceOptions): {
     upstreamSocket.on('drain', () => clientSocket.resume());
 
     upstreamSocket.on('data', (chunk) => {
-      upstreamSniffer.push(chunk);
+      upstreamSniffer.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
 
       if (!clientSocket.write(chunk)) {
         upstreamSocket.pause();
