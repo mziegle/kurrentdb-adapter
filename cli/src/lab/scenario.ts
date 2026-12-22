@@ -119,18 +119,35 @@ function faults(input: unknown, duration: number, smoke: boolean) {
   });
 }
 
+function mongoTopology(input: unknown, backend: string) {
+  const mongo = object(input ?? {}, 'topology');
+  const topology = mongo.topology ?? 'single';
+
+  if (topology !== 'single' && topology !== 'replicaSet') {
+    throw new Error('Invalid MongoDB topology');
+  }
+
+  if (topology === 'replicaSet' && backend !== 'mongodb') {
+    throw new Error('MongoDB replicaSet topology requires MongoDB backend');
+  }
+
+  return topology;
+}
+
 export function plan(input: unknown, flags: Overrides = {}) {
   const scenario = object(
     input,
     'name deployment duration seed workloads config monitoring chaos assertions',
   );
-  const deployment = object(scenario.deployment, 'backend adapter');
+  const deployment = object(scenario.deployment, 'backend adapter mongodb');
   const adapter = object(deployment.adapter, 'replicas');
   const backend = flags.backend ?? deployment.backend;
 
   if (backend !== 'postgres' && backend !== 'mongodb') {
     throw new Error('Invalid backend');
   }
+
+  const topology = mongoTopology(deployment.mongodb, backend);
 
   const replicas = number(
     flags.replicas === undefined ? adapter.replicas : Number(flags.replicas),
@@ -175,6 +192,7 @@ export function plan(input: unknown, flags: Overrides = {}) {
   return {
     backend,
     replicas,
+    mongodb: { topology },
     lab: {
       enabled: true,
       config,

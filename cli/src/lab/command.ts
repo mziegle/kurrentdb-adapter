@@ -156,7 +156,7 @@ export async function lab(args: string[]) {
         output: values.output,
         timeout: values.timeout
           ? seconds(values.timeout)
-          : plan.lab.duration + 780,
+          : plan.lab.duration + 1200,
         cleanup: !!values.cleanup,
       },
     );

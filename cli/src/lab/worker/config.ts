@@ -127,6 +127,16 @@ export function loadConfig() {
       profile.pauseMs = 15000;
     }
 
+    config.profiles.burst = {
+      ...config.profiles.burst,
+      streams: 1,
+      concurrency: 1,
+      readPercent: 99,
+      batchEvents: 240,
+      payloadBytes: 4096,
+      burstEvents: 100000,
+      burstEveryMs: 86400000,
+    };
     config.durationSeconds = 86400;
     config.maxBatches = 10000;
   }

@@ -4,6 +4,8 @@ adapter:
   replicas: 1
   env: {}
 bothDatabases: false
+mongodb:
+  topology: single
 reference: false
 paused: false
 lab:

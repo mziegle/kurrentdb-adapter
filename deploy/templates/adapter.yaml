@@ -24,7 +24,11 @@
             {{- if eq .Values.backend "postgres" }}
             - {name: POSTGRES_HOST, value: postgres}
             {{- else }}
+            {{- if eq .Values.mongodb.topology "replicaSet" }}
+            - {name: MONGODB_URI, value: "mongodb://mongodb-cluster-0.mongodb:27017,mongodb-cluster-1.mongodb:27017,mongodb-cluster-2.mongodb:27017/?replicaSet=rs0&w=majority&journal=true"}
+            {{- else }}
             - {name: MONGODB_URI, value: "mongodb://mongodb:27017/?replicaSet=rs0&w=majority&journal=true"}
+            {{- end }}
             - {name: MONGODB_DATABASE, value: {{ ternary "soak" "kurrentdb_adapter" .Values.lab.enabled }}}
             {{- end }}
             {{- range $key, $value := .Values.adapter.env }}

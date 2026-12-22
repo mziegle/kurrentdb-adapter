@@ -76,6 +76,42 @@ node cli/dist/index.js lab run smoke --output lab-results --cleanup
 node cli/dist/index.js lab run mixed --backend postgres --replicas 3 --monitoring
 ```
 
+### Three-member MongoDB lab (experimental)
+
+`mongodb-cluster-8h` opts into three MongoDB data-bearing members; other
+scenarios retain the single-member default. The plan is idle until explicitly
+run with `node cli/dist/index.js lab run mongodb-cluster-8h`. It uses the
+normal per-run namespace and six existing workload clients. Inspect the plan,
+available host resources and disk capacity before authorizing a long run.
+Each claim in this scenario requests `LAB_VOLUME_SIZE` (default 10Gi): three
+members plus artifacts, Prometheus and Grafana. A PVC request is not necessarily
+an enforced disk quota; monitor actual host free space. The burst worker targets
+one stream with 100,000 synthetic events, 240 per approximately 1 MiB JSON
+append (the final append is smaller), with no delay between burst batches.
+Each event has a nominal 4096-byte payload setting; the precise encoded size
+is recorded per attempt in the ledger. Post-burst traffic is mostly reads.
+A complete burst and full deterministic readback are required for PASS; the
+final burst stream read has a five-minute deadline. Prometheus and Grafana are
+enabled. This scenario does not schedule an election or inject faults.
+
+Use a unique new namespace and release for manual Helm tests:
+set `backend=mongodb` and `mongodb.topology=replicaSet`. Never upgrade an
+existing single-member release in place: this is not a data migration.
+
+Members have stable StatefulSet DNS names and separate retained PVCs. Bootstrap
+is attempted only by member 0 for an uninitialized set; it never reconfigures
+an existing set. The adapter seeds all three members and requests majority,
+journaled writes. StatefulSet claims are retained on scale-down or Helm
+uninstall, but namespace deletion still deletes them. Existing single-member
+data is not mounted or copied. Port-forwarding a single member does not make
+the advertised cluster DNS reachable from the host.
+
+This is an unauthenticated, unencrypted test setup, restricted to a trusted
+cluster and subject to the NetworkPolicy/CNI caveat below. All members share
+one host in single-node k3d: it is not host-level HA or a production durability
+test. Render validation is not proof of election, failover, recovery or an 8h
+soak; verify those separately before relying on the topology.
+
 ## Storage and access
 
 The chart uses ClusterIP services and a NetworkPolicy allowing pod ingress from

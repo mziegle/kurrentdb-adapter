@@ -100,6 +100,10 @@ export async function locate(id?: string) {
   return new Cluster(ids[0]);
 }
 
+export function labVolumeSize(scenario: string, override?: string) {
+  return override ?? (scenario === 'mongodb-cluster-8h' ? '10Gi' : '2Gi');
+}
+
 export class Cluster {
   readonly ns: string;
   readonly args: string[];
@@ -127,6 +131,7 @@ export class Cluster {
     const { plan } = run;
     const values = {
       backend: plan.backend,
+      mongodb: plan.mongodb,
       adapter: { replicas: plan.replicas, env: { LOG_LEVEL: 'warn' } },
       lab: plan.lab,
       images: {
@@ -136,7 +141,7 @@ export class Cluster {
       storage: {
         artifactsAccessMode:
           process.env.LAB_ARTIFACTS_ACCESS_MODE ?? 'ReadWriteOnce',
-        size: process.env.LAB_VOLUME_SIZE ?? '2Gi',
+        size: labVolumeSize(run.scenario, process.env.LAB_VOLUME_SIZE),
       },
     };
     const config = {
@@ -290,7 +295,7 @@ export class Cluster {
   async watch(run: Run, signal?: AbortSignal) {
     let last = '';
 
-    const deadline = Date.now() + (run.plan.lab.duration + 780) * 1000;
+    const deadline = Date.now() + (run.plan.lab.duration + 1200) * 1000;
 
     while (Date.now() < deadline) {
       const report = await this.status(run, signal);

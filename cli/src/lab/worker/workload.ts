@@ -35,7 +35,7 @@ export type WorkloadOptions = {
   logBudgetBytes: number;
   parameters: ProfileParameters;
 };
-type Burst = { lane: number; remaining: number; pending: number };
+type Burst = { lane: number; remaining: number; pending: number; startedAt: number };
 type Stream = {
   index: number;
   name: string;
@@ -156,6 +156,7 @@ export async function workload(
     burstRequestedEvents: 0,
     burstAcknowledgedEvents: 0,
     burstResolvedEvents: 0,
+    burstsCompleted: 0,
   };
   let halted = false;
   let budgetHit = false;
@@ -178,6 +179,11 @@ export async function workload(
       m.burstResolvedEvents += count;
     } else {
       m.burstAcknowledgedEvents += count;
+    }
+
+    if (burst.remaining === 0) {
+      m.burstsCompleted++;
+      log({ kind: 'burst-complete', lane: burst.lane, elapsedMs: Date.now() - burst.startedAt });
     }
   }
 
@@ -463,7 +469,7 @@ export async function workload(
     for await (const resolved of client.readStream(stream.name, {
       fromRevision: START,
       maxCount: final ? stream.attemptedEnd + 2 : 32,
-      deadline: o.timeoutMs,
+      deadline: final && o.name === 'burst' ? 300000 : o.timeoutMs,
     })) {
       const valid = checkEvent(resolved.event, o, stream, ordinal);
 
@@ -686,7 +692,7 @@ export async function workload(
       options: o,
       startedAt: new Date(start).toISOString(),
       limitations: [
-        'single-node database; not HA',
+        'topology and host failure isolation depend on deployment',
         'synthetic JSON payload',
         'no adapter restart/election/disk faults',
       ],
@@ -738,6 +744,7 @@ export async function workload(
                   lane < o.parameters.burstEvents % o.parameters.concurrency,
                 ),
               pending: 0,
+              startedAt: Date.now(),
             };
             nextBurst = Date.now() + o.parameters.burstEveryMs;
             m.burstRequestedEvents += burst.remaining;
@@ -768,7 +775,9 @@ export async function workload(
             }
           }
 
-          await sleep(o.parameters.pauseMs);
+          if (!available) {
+            await sleep(o.parameters.pauseMs);
+          }
         }
       }),
     );
@@ -791,6 +800,7 @@ export async function workload(
       !signal.aborted &&
       !budgetHit &&
       streams.every((s) => s.ackEnd >= 0 && !s.pending) &&
+      (o.name !== 'burst' || m.burstsCompleted > 0) &&
       m.burstRequestedEvents ===
         m.burstAcknowledgedEvents + m.burstResolvedEvents;
 

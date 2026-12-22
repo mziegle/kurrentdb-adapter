@@ -23,6 +23,78 @@
           persistentVolumeClaim: {claimName: postgres-data}
 {{- end }}
 {{- if or .Values.bothDatabases (eq .Values.backend "mongodb") }}
+{{- if not (has .Values.mongodb.topology (list "single" "replicaSet")) }}
+{{ fail "mongodb.topology must be single or replicaSet" }}
+{{- end }}
+{{- if eq .Values.mongodb.topology "replicaSet" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: mongodb-cluster
+  ports:
+    - {name: mongodb, port: 27017}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb-cluster
+spec:
+  serviceName: mongodb
+  replicas: {{ ternary 0 3 .Values.paused }}
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels: &mongoLabels
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: mongodb-cluster
+  template:
+    metadata:
+      labels: *mongoLabels
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: mongodb
+          image: {{ .Values.images.mongodb }}
+          args: [mongod, --replSet, rs0, --bind_ip_all]
+          readinessProbe:
+            exec:
+              command:
+                - mongosh
+                - --quiet
+                - --eval
+                - |
+                  const hello = db.hello();
+                  if (hello.isWritablePrimary || hello.secondary) quit(0);
+                  if (process.env.HOSTNAME === 'mongodb-cluster-0') {
+                    try { rs.status(); } catch (error) {
+                      if (error.code !== 94) throw error;
+                      rs.initiate({_id:'rs0', members:[0,1,2].map(i => ({_id:i, host:`mongodb-cluster-${i}.mongodb:27017`}))});
+                    }
+                  }
+                  quit(1);
+            timeoutSeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.storage.size }}
+{{- else }}
 {{ include "service" (dict "root" . "name" "mongodb" "ports" (list 27017)) }}
 {{ include "service" (dict "root" . "name" "mongodb-rs" "ports" (list 27017) "bootstrap" true) }}
 {{ include "volume" (dict "root" . "name" "mongodb-data") }}
@@ -52,6 +124,7 @@
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: mongodb-data}
+{{- end }}
 {{- end }}
 {{- if .Values.reference }}
 {{ include "service" (dict "root" . "name" "kurrentdb" "ports" (list 2113)) }}

@@ -10,7 +10,7 @@ metadata:
     lab.kurrentdb/run: {{ $lab.runId }}
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: {{ add $lab.duration 240 }}
+  activeDeadlineSeconds: {{ add $lab.duration 900 }}
   template:
     metadata:
       labels:

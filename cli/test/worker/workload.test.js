@@ -47,6 +47,12 @@ const { workload } = await import('../../dist/lab/worker/workload.js');
 
 hooks.deregister();
 
+test('burst workload cannot pass when no burst starts', async () => {
+  const { result } = await runFixture({ name: 'burst' });
+
+  assert.equal(result.verdict, 'INCOMPLETE');
+});
+
 async function runFixture({ mode = 'delayed', name = 'subscriptions' } = {}) {
   const stored = [];
   const pending = [];
@@ -537,7 +543,7 @@ test('read-observed uncertain events may not vanish silently at final verificati
   assert.equal(result.resolvedPresent, 1);
 });
 
-async function burstRecoveryFixture(mode) {
+async function burstRecoveryFixture(mode, pauseMs = 1) {
   const stored = [];
   const attempts = [];
   const controller = new AbortController();
@@ -559,6 +565,7 @@ async function burstRecoveryFixture(mode) {
     return { nextExpectedRevision: BigInt(stored.length - 1) };
   };
 
+  let readbackDeadline;
   const client = {
     async appendToStream(name, events, options) {
       const records = journals.at(-1);
@@ -576,9 +583,10 @@ async function burstRecoveryFixture(mode) {
         ordinals: events.map((e) => e.data.ordinal),
         state: options.streamState,
         activeBurst,
+        time: realNow(),
       });
 
-      if (attempts.length === 2) {
+      if (attempts.length === 2 && mode !== 'normal') {
         if (mode === 'committed') {
           save(name, events);
         }
@@ -610,6 +618,10 @@ async function burstRecoveryFixture(mode) {
       return ack;
     },
     async *readStream(name, options) {
+      if (options.fromRevision === START) {
+        readbackDeadline = options.deadline;
+      }
+
       if (mode === 'stop') {
         controller.abort();
       }
@@ -673,7 +685,7 @@ async function burstRecoveryFixture(mode) {
         burstEveryMs: 60000,
         payloadBytes: 256,
         readPercent: 0,
-        pauseMs: 1,
+        pauseMs,
       },
     };
     const result = await workload(
@@ -684,12 +696,28 @@ async function burstRecoveryFixture(mode) {
 
     assert.equal(disposed, true);
 
-    return { result, stored, attempts, records: journals.at(-1) };
+    return { result, stored, attempts, records: journals.at(-1), readbackDeadline };
   } finally {
     replacement.mock.restore();
     clock.mock.restore();
   }
 }
+
+test('burst final readback has a bounded large-stream deadline', async () => {
+  const { readbackDeadline } = await burstRecoveryFixture('normal');
+
+  assert.equal(readbackDeadline, 300000);
+});
+
+test('burst appends do not sleep between batches', async () => {
+  const { attempts, result } = await burstRecoveryFixture('normal', 200);
+  const burst = attempts.filter((a) => a.activeBurst);
+
+  assert.equal(result.burstAcknowledgedEvents, 5);
+  assert.equal(result.burstsCompleted, 1);
+  assert.ok(journals.at(-1).find((record) => record.kind === 'metadata').limitations.every((item) => !item.includes('single-node')));
+  assert.ok(burst.at(-1).time - burst[0].time < 150);
+});
 
 for (const mode of ['committed', 'absent', 'late']) {
   test(`unfinished burst ${mode} recovery fulfills exactly its logical members, then resumes background`, async () => {

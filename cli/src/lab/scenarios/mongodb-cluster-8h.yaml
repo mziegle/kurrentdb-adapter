@@ -1,0 +1,23 @@
+name: mongodb-cluster-8h
+deployment:
+  backend: mongodb
+  mongodb:
+    topology: replicaSet
+  adapter:
+    replicas: 1
+duration: 8h
+seed: 42
+config: soak
+monitoring:
+  enabled: true
+workloads:
+  - profile: read-heavy
+    clients: 1
+  - profile: write-heavy
+    clients: 2
+  - profile: burst
+    clients: 1
+  - profile: mixed
+    clients: 1
+  - profile: subscriptions
+    clients: 1

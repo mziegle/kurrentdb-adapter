@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { list, load, plan } from '../dist/lab/scenario.js';
 import {
   aggregate,
@@ -7,7 +8,7 @@ import {
   imageIssues,
   render,
 } from '../dist/lab/report.js';
-import { namespace } from '../dist/lab/cluster.js';
+import { namespace, labVolumeSize } from '../dist/lab/cluster.js';
 
 test('reports blocked init and app images without flagging ordinary startup', () => {
   const waiting = (image, reason) => ({
@@ -68,6 +69,37 @@ test('faults are opt-in and allow sufficient recovery', () => {
   assert.equal(plan.lab.workers.at(-1).id, 'chaos');
   assert.equal(plan.lab.windows.at(-1).type, 'disable');
   assert.throws(() => load('mongodb-chaos', { duration: '80s' }));
+});
+
+test('cluster soak reserves larger volumes without changing ordinary runs', () => {
+  assert.equal(labVolumeSize('mongodb-cluster-8h', undefined), '10Gi');
+  assert.equal(labVolumeSize('smoke', undefined), '2Gi');
+  assert.equal(labVolumeSize('mongodb-cluster-8h', '20Gi'), '20Gi');
+});
+
+test('jobs allow time for large-stream final verification', () => {
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- fixed repository template
+  const template = readFileSync(new URL('../../deploy/templates/jobs.yaml', import.meta.url), 'utf8');
+
+  assert.match(template, /activeDeadlineSeconds: \{\{ add \$lab.duration 900 \}\}/);
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename -- fixed repository source
+  const command = readFileSync(new URL('../src/lab/command.ts', import.meta.url), 'utf8');
+
+  assert.match(command, /plan\.lab\.duration \+ 1200/);
+});
+
+test('three-member topology is explicit and cannot target postgres', () => {
+  assert.equal(load('smoke').mongodb.topology, 'single');
+  const cluster = load('mongodb-cluster-8h');
+
+  assert.equal(cluster.mongodb.topology, 'replicaSet');
+  assert.equal(cluster.lab.duration, 8 * 60 * 60);
+  assert.ok(cluster.lab.workers.some((worker) => worker.profile === 'burst'));
+  assert.equal(cluster.lab.monitoring, true);
+  assert.throws(() => load('mongodb-cluster-8h', { backend: 'postgres' }));
+  assert.throws(() => plan({
+    deployment: { backend: 'mongodb', adapter: { replicas: 1 }, mongodb: { topology: 'typo' } },
+  }), /Invalid MongoDB topology/);
 });
 
 const runId = 'r-1234567890abcdef';

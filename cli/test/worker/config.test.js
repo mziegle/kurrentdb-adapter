@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validate, loadConfig } from '../../dist/lab/worker/config.js';
+
+test('soak has a single-stream representative 100k burst', () => {
+  const previous = process.env.LAB_CONFIG;
+
+  try {
+    process.env.LAB_CONFIG = 'soak';
+    const p = loadConfig().profiles.burst;
+
+    assert.equal(p.streams, 1);
+    assert.equal(p.concurrency, 1);
+    assert.equal(p.burstEvents, 100000);
+    assert.ok(p.batchEvents * p.payloadBytes >= 900000);
+    assert.equal(p.readPercent, 99);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.LAB_CONFIG;
+    } else {
+      process.env.LAB_CONFIG = previous;
+    }
+  }
+});
+
 const base = {
   version: 1,
   durationSeconds: 30,
