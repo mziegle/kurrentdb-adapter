@@ -15,7 +15,6 @@ const PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME =
 const SERVER_FEATURES_SERVICE_NAME =
   'event_store.client.server_features.serverfeatures';
 const STREAMS_SERVICE_NAME = 'event_store.client.streams.streams';
-const USERS_SERVICE_NAME = 'event_store.client.users.users';
 
 @Controller()
 export class ServerFeaturesController {
@@ -90,14 +89,7 @@ export class ServerFeaturesController {
         this.createSupportedMethod('stopscavenge', OPERATIONS_SERVICE_NAME),
         this.createSupportedMethod('read', GOSSIP_SERVICE_NAME),
         this.createSupportedMethod('stats', MONITORING_SERVICE_NAME),
-        this.createSupportedMethod('changepassword', USERS_SERVICE_NAME),
-        this.createSupportedMethod('create', USERS_SERVICE_NAME),
-        this.createSupportedMethod('delete', USERS_SERVICE_NAME),
-        this.createSupportedMethod('details', USERS_SERVICE_NAME),
-        this.createSupportedMethod('disable', USERS_SERVICE_NAME),
-        this.createSupportedMethod('enable', USERS_SERVICE_NAME),
-        this.createSupportedMethod('resetpassword', USERS_SERVICE_NAME),
-        this.createSupportedMethod('update', USERS_SERVICE_NAME),
+
         this.createSupportedMethod(
           'getsupportedmethods',
           SERVER_FEATURES_SERVICE_NAME,
@@ -107,7 +99,6 @@ export class ServerFeaturesController {
           !this.mongoBackend ||
           (method.serviceName !== PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME &&
             method.serviceName !== MONITORING_SERVICE_NAME &&
-            method.serviceName !== USERS_SERVICE_NAME &&
             (method.serviceName !== OPERATIONS_SERVICE_NAME ||
               (this.mongoScavengeEnabled &&
                 ['startscavenge', 'stopscavenge'].includes(
