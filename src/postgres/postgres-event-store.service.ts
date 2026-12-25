@@ -23,10 +23,15 @@ import {
 import {
   EventStoreBackend,
   EventStoreStatsSnapshot,
+  WriteRequestContext,
 } from '../event-store/event-store-backend';
+import { authorizeWrite } from '../security/write-auth';
+import { GrpcStatusError } from '../event-store/event-store.errors';
+import { status } from '@grpc/grpc-js';
 import { StreamDeletedServiceError } from '../event-store/event-store.errors';
 import {
   POSTGRES_ALL_STREAM_KEY,
+  POSTGRES_GLOBAL_POSITION_LOCK_KEY,
   POSTGRES_SCAVENGE_BATCH_SIZE,
   POSTGRES_SCHEMA_INIT_LOCK_KEY,
   POSTGRES_STREAM_UPDATES_CHANNEL,
@@ -136,7 +141,10 @@ export class PostgresEventStoreService
     };
   }
 
-  async append(messages: AppendReq[]): Promise<AppendResp> {
+  async append(
+    messages: AppendReq[],
+    context?: WriteRequestContext,
+  ): Promise<AppendResp> {
     let options: AppendReq['options'] | undefined;
     const proposedMessages: AppendReq_ProposedMessage[] = [];
 
@@ -150,12 +158,13 @@ export class PostgresEventStoreService
       }
     }
 
-    return this.appendPrepared(options, proposedMessages);
+    return this.appendPrepared(options, proposedMessages, context);
   }
 
   private async appendPrepared(
     options: AppendReq['options'],
     proposedMessages: AppendReq_ProposedMessage[],
+    context?: WriteRequestContext,
   ): Promise<AppendResp> {
     if (!options) {
       throw new Error('Append request must include options.');
@@ -176,6 +185,19 @@ export class PostgresEventStoreService
     try {
       await client.query('BEGIN');
       await this.lockStreamTransaction(client, streamName);
+      const mode = process.env.EXPERIMENTAL_WRITE_AUTH;
+
+      if (mode !== undefined && mode !== 'false') {
+        if (mode !== 'true' || !context?.authorizationMetadata) {
+          throw new GrpcStatusError(
+            'Write authentication unavailable',
+            status.UNAVAILABLE,
+          );
+        }
+
+        await authorizeWrite(client, streamName, context.authorizationMetadata);
+      }
+
       await this.ensureStreamIsNotTombstoned(streamName, client);
 
       const streamState = await getStreamRetentionPolicy(client, streamName);
@@ -192,12 +214,16 @@ export class PostgresEventStoreService
       }
 
       const targetGeneration = streamState.deletedAt
-        ? streamState.currentGeneration + 1
+        ? toNumber(streamState.currentGeneration + 1)
         : streamState.currentGeneration;
       let nextRevision = streamState.currentRevision ?? -1;
       let lastPosition = currentRevision === null ? null : 0;
 
       if (proposedMessages.length > 0) {
+        // Hold through COMMIT so a later position cannot become visible first.
+        await client.query('SELECT pg_advisory_xact_lock($1)', [
+          POSTGRES_GLOBAL_POSITION_LOCK_KEY,
+        ]);
         ({ nextRevision, lastPosition } = await this.insertAppendEvents(
           client,
           streamName,
@@ -271,6 +297,13 @@ export class PostgresEventStoreService
     nextRevision: number,
     proposedMessages: AppendReq_ProposedMessage[],
   ): Promise<{ nextRevision: number; lastPosition: number }> {
+    if (!Number.isSafeInteger(nextRevision + proposedMessages.length)) {
+      throw new GrpcStatusError(
+        'Stream revision exceeds the safe integer range',
+        status.OUT_OF_RANGE,
+      );
+    }
+
     const insertValues: Array<string | number | Buffer> = [];
     const rowPlaceholders: string[] = [];
 
@@ -317,7 +350,10 @@ export class PostgresEventStoreService
     return { nextRevision, lastPosition };
   }
 
-  async batchAppend(requests: BatchAppendReq[]): Promise<BatchAppendResp> {
+  async batchAppend(
+    requests: BatchAppendReq[],
+    context?: WriteRequestContext,
+  ): Promise<BatchAppendResp> {
     const firstRequest = requests[0];
     const options = requests.find((request) => request.options)?.options;
 
@@ -358,6 +394,7 @@ export class PostgresEventStoreService
       appendResponse = await this.appendPrepared(
         appendOptions,
         proposedMessages,
+        context,
       );
     } catch (error) {
       if (error instanceof StreamDeletedServiceError) {
@@ -405,6 +442,10 @@ export class PostgresEventStoreService
     return this.reader.read(request);
   }
 
+  readWithClient(request: ReadReq, client: PoolClient): Promise<ReadResp[]> {
+    return this.reader.read(request, client);
+  }
+
   subscribeToStream(
     request: ReadReq,
     isCancelled: () => boolean,
@@ -412,7 +453,10 @@ export class PostgresEventStoreService
     return this.reader.subscribeToStream(request, isCancelled);
   }
 
-  async delete(request: DeleteReq): Promise<DeleteResp> {
+  async delete(
+    request: DeleteReq,
+    context?: WriteRequestContext,
+  ): Promise<DeleteResp> {
     const options = request.options;
 
     if (!options?.streamIdentifier?.streamName) {
@@ -421,12 +465,14 @@ export class PostgresEventStoreService
 
     const streamName = decodeStreamName(options.streamIdentifier.streamName);
 
-    await this.ensureStreamIsNotTombstoned(streamName);
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
 
+      await this.lockStreamTransaction(client, streamName);
+      await this.authorizeDelete(client, streamName, context);
+      await this.ensureStreamIsNotTombstoned(streamName, client);
       const streamState = await getStreamRetentionPolicy(client, streamName);
       const currentRevision = getReadableCurrentRevision(streamState);
       const mismatch = this.getDeleteExpectedVersionMismatch(
@@ -460,6 +506,8 @@ export class PostgresEventStoreService
         [streamName, streamState.currentGeneration],
       );
 
+      const lastPosition = toNumber(lastEvent.rows[0].global_position);
+
       await this.markStreamDeleted(
         client,
         streamName,
@@ -475,8 +523,6 @@ export class PostgresEventStoreService
         client,
       );
 
-      const lastPosition = toNumber(lastEvent.rows[0].global_position);
-
       return {
         position: {
           commitPosition: lastPosition,
@@ -491,7 +537,10 @@ export class PostgresEventStoreService
     }
   }
 
-  async tombstone(request: TombstoneReq): Promise<TombstoneResp> {
+  async tombstone(
+    request: TombstoneReq,
+    context?: WriteRequestContext,
+  ): Promise<TombstoneResp> {
     const options = request.options;
 
     if (!options?.streamIdentifier?.streamName) {
@@ -504,6 +553,8 @@ export class PostgresEventStoreService
     try {
       await client.query('BEGIN');
 
+      await this.lockStreamTransaction(client, streamName);
+      await this.authorizeDelete(client, streamName, context);
       const alreadyTombstoned = await isStreamTombstoned(streamName, client);
 
       if (alreadyTombstoned) {
@@ -546,6 +597,16 @@ export class PostgresEventStoreService
 
       nextRevision += 1;
 
+      if (!Number.isSafeInteger(nextRevision)) {
+        throw new GrpcStatusError(
+          'Stream revision exceeds the safe integer range',
+          status.OUT_OF_RANGE,
+        );
+      }
+
+      await client.query('SELECT pg_advisory_xact_lock($1)', [
+        POSTGRES_GLOBAL_POSITION_LOCK_KEY,
+      ]);
       const tombstoneEvent = await client.query<{
         global_position: string | number;
       }>(
@@ -657,13 +718,51 @@ export class PostgresEventStoreService
     }
   }
 
+  private async authorizeDelete(
+    client: PoolClient,
+    streamName: string,
+    context?: WriteRequestContext,
+  ): Promise<void> {
+    const mode = process.env.EXPERIMENTAL_WRITE_AUTH;
+
+    if (mode !== undefined && mode !== 'false') {
+      if (mode !== 'true' || !context?.authorizationMetadata) {
+        throw new GrpcStatusError(
+          'Write authentication unavailable',
+          status.UNAVAILABLE,
+        );
+      }
+
+      await authorizeWrite(
+        client,
+        streamName,
+        context.authorizationMetadata,
+        'delete',
+      );
+    }
+  }
+
   private async lockStreamTransaction(
     client: PoolClient,
     streamName: string,
   ): Promise<void> {
+    const parent = streamName.startsWith('$$')
+      ? streamName.slice(2)
+      : streamName;
+
+    // Settings affect every ACL: all appenders acquire this lock before the stream lock.
+    await client.query(
+      `SELECT ${parent === '$settings' ? 'pg_advisory_xact_lock' : 'pg_advisory_xact_lock_shared'}($1, hashtext($2))`,
+      [POSTGRES_STREAM_WRITE_LOCK_NAMESPACE, '$settings'],
+    );
+
+    if (parent === '$settings') {
+      return;
+    }
+
     await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
       POSTGRES_STREAM_WRITE_LOCK_NAMESPACE,
-      streamName,
+      parent,
     ]);
   }
 

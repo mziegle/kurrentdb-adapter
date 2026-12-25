@@ -21,6 +21,8 @@ import { parseGrpcReceiveLimit } from './grpc-receive-limit';
 import { EventEmitter } from 'node:events';
 import { createServer as createTlsServer, TlsOptions } from 'node:tls';
 import { loadProbeTls } from './probe-tls';
+import { internalGrpcChannelOptions } from './security-bootstrap';
+import { validatePublicSecurityConfiguration } from './public-security-config';
 
 const proxySockets = new WeakMap<NetServer, Set<Socket>>();
 const proxyShutdowns = new WeakMap<NetServer, Promise<void>>();
@@ -133,6 +135,20 @@ export function registerProxyShutdown(
 }
 
 async function bootstrap() {
+  validatePublicSecurityConfiguration(process.env);
+
+  // Experimental tracers are not a server-wide authentication boundary.
+  for (const flag of [
+    'EXPERIMENTAL_READ_AUTH',
+    'EXPERIMENTAL_WRITE_AUTH',
+    'EXPERIMENTAL_USER_MANAGEMENT',
+    'MONGODB_TEST_WRITE_AUTH',
+  ]) {
+    if (process.env[flag] !== undefined && process.env[flag] !== 'false') {
+      throw new Error(`${flag} cannot be enabled on the public server`);
+    }
+  }
+
   parseProxyMaxConnections(process.env.PROXY_MAX_CONNECTIONS);
   parseProxyPrefaceTimeout(process.env.PROXY_PREFACE_TIMEOUT_MS);
   const maxReceiveMessageLength = parseGrpcReceiveLimit(
@@ -154,6 +170,11 @@ async function bootstrap() {
       transport: Transport.GRPC,
       options: {
         maxReceiveMessageLength,
+        channelOptions: internalGrpcChannelOptions(
+          process.env.EXPERIMENTAL_READ_AUTH === 'true' &&
+            process.env.EXPERIMENTAL_WRITE_AUTH === 'true' &&
+            process.env.EXPERIMENTAL_USER_MANAGEMENT === 'true',
+        ),
         url: internalGrpcUrl,
         package: [
           'event_store.client.gossip',
@@ -204,10 +225,12 @@ async function bootstrap() {
   );
 }
 
-bootstrap().catch((err) => {
-  appLogger.error({ err }, 'Error during application bootstrap');
-  process.exit(1);
-});
+if (require.main === module) {
+  bootstrap().catch((err) => {
+    appLogger.error({ err }, 'Error during application bootstrap');
+    process.exit(1);
+  });
+}
 
 function resolveProtoDir(): string {
   const candidates = [
@@ -261,6 +284,7 @@ export async function startProbeProxy(
   internalGrpcUrl: string,
   stats: AdapterStatsService,
   tls?: TlsOptions,
+  policy?: 'experimental-fail-closed',
 ): Promise<NetServer> {
   const maxConnections = parseProxyMaxConnections(
     process.env.PROXY_MAX_CONNECTIONS,
@@ -271,8 +295,12 @@ export async function startProbeProxy(
   const publicEndpoint = parseTcpEndpoint(publicGrpcUrl);
   const internalEndpoint = parseTcpEndpoint(internalGrpcUrl);
 
-  if (tls) {
+  if (tls || policy) {
     requireLoopbackUpstream(internalGrpcUrl);
+  }
+
+  if (policy && prefaceTimeout === 0) {
+    throw new Error('Experimental proxy requires a preface timeout');
   }
 
   const sockets = new Set<Socket>();
@@ -289,6 +317,8 @@ export async function startProbeProxy(
     const preface = Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n');
     let matched = 0;
     let prefacePossible = true;
+    let pending = Buffer.alloc(0);
+    let handled = false;
     const deadline =
       prefaceTimeout === 0
         ? undefined
@@ -305,6 +335,57 @@ export async function startProbeProxy(
     };
 
     clientSocket.on('data', (chunk: Buffer) => {
+      if (policy && !routed) {
+        if (handled) {
+          return;
+        }
+
+        pending = Buffer.concat([pending, chunk]);
+        const prefix = pending.subarray(
+          0,
+          Math.min(preface.length, pending.length),
+        );
+
+        if (preface.subarray(0, prefix.length).equals(prefix)) {
+          if (pending.length < preface.length) {
+            return;
+          }
+
+          chunk = pending;
+          pending = Buffer.alloc(0);
+        } else {
+          if (pending.length > 8192) {
+            destroyBoth();
+
+            return;
+          }
+
+          const end = pending.indexOf('\r\n\r\n');
+
+          if (end < 0) {
+            return;
+          }
+
+          handled = true;
+          clearTimeout(deadline);
+          const line = pending
+            .subarray(0, end)
+            .toString('latin1')
+            .split('\r\n', 1)[0];
+          const health =
+            line === 'GET /health/live HTTP/1.1' ||
+            line === 'HEAD /health/live HTTP/1.1';
+
+          clientSocket.end(
+            health
+              ? 'HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+              : 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+          );
+
+          return;
+        }
+      }
+
       if (prefacePossible && matched < preface.length) {
         for (const byte of chunk) {
           if (byte !== preface[matched]) {

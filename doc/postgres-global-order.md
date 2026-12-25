@@ -1,0 +1,9 @@
+# PostgreSQL global-position ordering
+
+The adapter takes a database-wide transaction-scoped advisory lock immediately before inserting events (including tombstones) and holds it through commit or rollback. The existing `BIGSERIAL` column and its positions remain unchanged. Sequence values are not transactional: rollback can leave gaps, which are valid. A multi-event append allocates its positions while holding the same lock.
+
+This guarantee requires **every writer** of `stream_events` to use the same lock, and the sequence to retain its normal increment-one, cache-one configuration. Direct SQL writers, old adapter versions, sequence resets or preallocation can violate it. Quiesce and drain all old writers and in-flight transactions before starting new writers; do not use a mixed-version rolling upgrade. Check externally modified sequence configuration before deployment. This change cannot repair events already missed by a subscription cursor: consumers must assess and replay affected ranges with appropriate deduplication.
+
+The lock serializes the insert-to-commit critical section across all streams and adapter processes sharing the database; a stalled transaction delays unrelated appends and tombstones. Empty appends and soft deletes do not allocate positions. This adds a database round trip and can reduce concurrent write throughput and increase tail latency. No performance benchmark has been performed for this change. Readers do not acquire this lock. The guarantee assumes standard primary-commit visibility and does not establish correctness for asynchronously replicated reads.
+
+The regression fixture gates a real transaction after its insert, and uses an official client over gRPC and a separate PostgreSQL lock observer. It confirms the competing transaction waits and then the subscription receives both events in order. It does not test mixed versions, direct SQL writers, crash recovery, replicas, or production performance.

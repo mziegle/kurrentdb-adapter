@@ -7,15 +7,16 @@ import { Timestamp } from '../interfaces/google/protobuf/timestamp';
 import { LongLike } from './postgres.types';
 
 export function toNumber(value: string | number | LongLike): number {
-  if (typeof value === 'number') {
-    return value;
+  const result =
+    typeof value === 'number' || typeof value === 'string'
+      ? Number(value)
+      : Number(toBigInt(value));
+
+  if (!Number.isSafeInteger(result)) {
+    throw new RangeError('PostgreSQL integer exceeds the safe integer range');
   }
 
-  if (typeof value === 'string') {
-    return Number(value);
-  }
-
-  return Number(toBigInt(value));
+  return result;
 }
 
 export function decodeStreamName(streamName: Uint8Array): string {

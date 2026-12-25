@@ -9,6 +9,7 @@ import {
   Client,
   ClientReadableStream,
   ChannelCredentials,
+  Metadata,
 } from '@grpc/grpc-js';
 import { loadSync } from '@grpc/proto-loader';
 import { join } from 'node:path';
@@ -133,6 +134,41 @@ describe('user management over gRPC', () => {
             method.methodName === 'read',
         ),
       ).toBe(true);
+    },
+  );
+
+  it.each(['postgres', 'mongodb'])(
+    'does not accept an unverified admin credential on %s',
+    async (backend) => {
+      await start(backend);
+      const metadata = new Metadata();
+
+      metadata.set(
+        'authorization',
+        `Basic ${Buffer.from('admin:changeit').toString('base64')}`,
+      );
+      const create = users.create as unknown as (
+        request: object,
+        metadata: Metadata,
+        callback: (error: ServiceError | null) => void,
+      ) => void;
+      const error = await new Promise<ServiceError | null>((resolve) => {
+        create.call(
+          users,
+          {
+            options: {
+              loginName: 'unauthorized',
+              password: 'secret',
+              fullName: 'Test',
+              groups: ['$admins'],
+            },
+          },
+          metadata,
+          resolve,
+        );
+      });
+
+      expect(error?.code).toBe(status.UNIMPLEMENTED);
     },
   );
 

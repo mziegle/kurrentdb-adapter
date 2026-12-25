@@ -478,7 +478,7 @@ describe('BatchAppendSession', () => {
     expect(session['retainedBytes']).toBe(0);
   });
 
-  it('waits for a correlated rejection write before ending input', async () => {
+  it('finishes after writing a correlated rejection on input end', async () => {
     const call = new FakeBatchAppendCall();
     let finishWrite!: (error?: Error | null) => void;
 
@@ -501,6 +501,7 @@ describe('BatchAppendSession', () => {
     finishWrite(null);
     await flushAsyncWork();
     expect(call.ended).toBe(true);
+    session.onClose();
   });
 
   it('fails closed when rejection responses accumulate beyond their bound', () => {

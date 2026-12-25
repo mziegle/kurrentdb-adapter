@@ -9,6 +9,7 @@ import { TransactionAdmission } from './transaction-admission';
 import { runMongoGroup } from './group-runner';
 import { OrdinaryCleanup } from './ordinary-cleanup';
 import { MongoSubscriptionNotifier } from './mongodb-subscription-notifier';
+import { mongoTestWriteAuthEnabled } from './mongodb-test-write-auth';
 
 type GroupRequest = {
   stream: string;
@@ -112,6 +113,14 @@ export abstract class MongoEventStoreLifecycle {
   }
 
   async onModuleInit(): Promise<void> {
+    if (
+      process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
+      process.env.MONGODB_TEST_WRITE_AUTH !== 'false' &&
+      !mongoTestWriteAuthEnabled()
+    ) {
+      throw new Error('Unsafe MongoDB test write authorization configuration');
+    }
+
     await this.infrastructure.connect();
 
     try {

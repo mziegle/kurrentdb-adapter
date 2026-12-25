@@ -22,6 +22,12 @@ def port():
         sock.bind(('127.0.0.1', 0))
         return sock.getsockname()[1]
 
+def combined_result(reference, differential):
+    # Unknown exit codes and signals also represent an inconclusive run.
+    if reference not in (0, 1) or differential not in (0, 1):
+        return 2
+    return max(reference, differential)
+
 def main():
     # The private directory and key are readable by the runner's uid only.
     tmp = Path(tempfile.mkdtemp(prefix='security-diff-'))
@@ -59,8 +65,10 @@ def main():
         time.sleep(15)
         if proc.poll() is not None:
             raise RuntimeError('adapter failed to start')
-        env.update(SECURITY_DISPOSABLE='yes', SECURITY_REFERENCE_URL=f'kurrentdb://127.0.0.1:{ref}?tls=true&tlsCaFile={tmp}/ca.crt', SECURITY_ADAPTER_URL=f'kurrentdb://127.0.0.1:{ap}?tls=true&tlsCaFile={tmp}/ca.crt', SECURITY_USER='admin', SECURITY_PASSWORD=password, SECURITY_INVALID_PASSWORD=secrets.token_urlsafe(24))
-        result = subprocess.run(['node', 'test/security-differential.cjs'], cwd=ROOT, env=env, timeout=60).returncode
+        env.update(SECURITY_DISPOSABLE='yes', SECURITY_REFERENCE_URL=f'kurrentdb://localhost:{ref}?tls=true&tlsCaFile={tmp}/ca.crt', SECURITY_ADAPTER_URL=f'kurrentdb://127.0.0.1:{ap}?tls=true&tlsCaFile={tmp}/ca.crt', SECURITY_USER='admin', SECURITY_PASSWORD=password, SECURITY_INVALID_PASSWORD=secrets.token_urlsafe(24))
+        reference_result = subprocess.run(['node', 'test/security-reference.cjs'], cwd=ROOT, env=env, timeout=120).returncode
+        differential_result = subprocess.run(['node', 'test/security-differential.cjs'], cwd=ROOT, env=env, timeout=60).returncode
+        result = combined_result(reference_result, differential_result)
     except (OSError, RuntimeError, subprocess.SubprocessError):
         print('Setup failed or timed out; inspect Docker and prerequisites without exposing credentials.', file=sys.stderr)
     finally:

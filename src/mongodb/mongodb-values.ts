@@ -29,13 +29,20 @@ export function unsupported(operation: string): never {
   );
 }
 
-export function visibleFrom(state: Document, policy: Document | null): number {
+export function visibleFrom(
+  state: Document,
+  policy: Document | null,
+  streamName = '',
+): number {
   safeInteger(state.revision ?? -1);
 
   return safeInteger(
     Math.max(
       safeInteger(state.visibleFrom ?? 0),
       safeInteger(policy?.truncateBefore ?? 0),
+      // Metastream reads retain only the latest metadata revision. Events remain
+      // stored and $all remains a separate, unfiltered log.
+      streamName.startsWith('$$') ? safeInteger(state.revision ?? -1) : 0,
       policy?.maxCount == null
         ? 0
         : safeInteger(state.revision ?? -1) - safeInteger(policy.maxCount) + 1,

@@ -157,6 +157,8 @@ benchmarks and audits.
 
 The adapter is designed to be used through the official KurrentDB client:
 
+**MongoDB metastream behavior change:** Direct reads and catch-up subscriptions of a `$$` metastream expose only its latest metadata revision, rather than the earlier metadata history. This aligns with the tested KurrentDB behavior; ordinary streams are not subject to this rule. Earlier metadata events remain stored and may still appear in `$all` until scavenged.
+
 ```ts
 import { KurrentDBClient } from '@kurrent/kurrentdb-client';
 

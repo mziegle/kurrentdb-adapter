@@ -1,4 +1,6 @@
-import { Binary, Db, Document, FindCursor } from 'mongodb';
+import { Binary, ClientSession, Db, Document, FindCursor } from 'mongodb';
+import { RpcException } from '@nestjs/microservices';
+import { status } from '@grpc/grpc-js';
 import { StreamDeletedServiceError } from '../event-store/event-store.errors';
 import { randomUUID } from 'node:crypto';
 import {
@@ -54,9 +56,23 @@ export class MongoEventStoreReader {
     return this.trackRead((cleanup) => this.readTracked(request, cleanup));
   }
 
+  async readWithSession(
+    request: ReadReq,
+    session: ClientSession,
+  ): Promise<ReadResp[]> {
+    if (!session.inTransaction()) {
+      throw new Error('A caller-owned transaction is required');
+    }
+
+    return this.trackRead((cleanup) =>
+      this.readTracked(request, cleanup, session),
+    );
+  }
+
   private async readTracked(
     request: ReadReq,
     cleanup: OrdinaryCleanup,
+    borrowedSession?: ClientSession,
   ): Promise<ReadResp[]> {
     const options = request.options;
 
@@ -78,7 +94,7 @@ export class MongoEventStoreReader {
     }
 
     if (options.all) {
-      return this.readAll(options.all, options, cleanup);
+      return this.readAll(options.all, options, cleanup, borrowedSession);
     }
 
     if (!options.stream?.streamIdentifier?.streamName) {
@@ -91,89 +107,107 @@ export class MongoEventStoreReader {
     const stream = options.stream;
     const client = this.infrastructure.getClient();
     const db = client.db(this.infrastructure.getDatabaseName());
-    const session = client.startSession();
+    const session = borrowedSession ?? client.startSession();
 
     cleanup.cleanup = 'unconfirmed';
     const cursorCleanup: OrdinaryCleanup = { cleanup: 'complete' };
 
     try {
-      return await session.withTransaction(
-        async () => {
-          const state = await this.readOne(cursorCleanup, () =>
-            db
-              .collection('streams')
-              .findOne({ _id: streamName } as Document, { session }),
-          );
+      const readSnapshot = async () => {
+        const state = await this.readOne(cursorCleanup, () =>
+          db
+            .collection('streams')
+            .findOne({ _id: streamName } as Document, { session }),
+        );
 
-          if (state?.tombstoned) {
-            throw new StreamDeletedServiceError(streamName);
-          }
+        if (state?.tombstoned) {
+          throw new StreamDeletedServiceError(streamName);
+        }
 
-          if (!state || state.deleted) {
-            return [
-              {
-                streamNotFound: {
-                  streamIdentifier: { streamName: Buffer.from(streamName) },
-                },
+        if (!state || state.deleted) {
+          return [
+            {
+              streamNotFound: {
+                streamIdentifier: { streamName: Buffer.from(streamName) },
               },
-            ];
-          }
+            },
+          ];
+        }
 
-          const backwards = isBackwardsRead(options.readDirection);
-          const boundary =
-            stream.revision === undefined
-              ? undefined
-              : toNumber(stream.revision);
-          const policy = await this.readOne(cursorCleanup, () =>
-            db
-              .collection('retention')
-              .findOne({ _id: streamName } as Document, { session }),
-          );
-          const visibleRevision = visibleFrom(state, policy);
-          const filter: Document = {
-            streamName,
-            generation: 0,
-            revision: { $gte: visibleRevision },
+        const backwards = isBackwardsRead(options.readDirection);
+
+        // Kurrent rejects an explicit END on forward finite stream reads. The
+        // SDK's forward END uses a different wire boundary and is unaffected.
+        if (!backwards && stream.end !== undefined) {
+          throw new RpcException({
+            code: status.UNKNOWN,
+            message: 'Forward stream reads cannot start from end.',
+          });
+        }
+
+        const boundary =
+          stream.revision !== undefined
+            ? toNumber(stream.revision)
+            : backwards && stream.start !== undefined
+              ? 0
+              : undefined;
+        const policy = await this.readOne(cursorCleanup, () =>
+          db
+            .collection('retention')
+            .findOne({ _id: streamName } as Document, { session }),
+        );
+        const visibleRevision = visibleFrom(state, policy, streamName);
+        const filter: Document = {
+          streamName,
+          generation: 0,
+          revision: { $gte: visibleRevision },
+        };
+
+        if (boundary !== undefined) {
+          filter.revision = backwards
+            ? { $gte: visibleRevision, $lte: boundary }
+            : { $gte: Math.max(visibleRevision, boundary) };
+        }
+
+        if (policy?.maxAge != null) {
+          filter.createdAt = {
+            $gte: new Date(Date.now() - Number(policy.maxAge) * 1000),
           };
+        }
 
-          if (boundary !== undefined) {
-            filter.revision = backwards
-              ? { $gte: visibleRevision, $lte: boundary }
-              : { $gte: Math.max(visibleRevision, boundary) };
-          }
+        const cursor = db
+          .collection('stream_events')
+          .find(filter, { session })
+          .sort({ revision: backwards ? -1 : 1 })
+          .limit(options.count === undefined ? 100 : toNumber(options.count));
+        const rows = await this.readCursor(cursor, cursorCleanup, () =>
+          cursor.toArray(),
+        );
 
-          if (policy?.maxAge != null) {
-            filter.createdAt = {
-              $gte: new Date(Date.now() - Number(policy.maxAge) * 1000),
-            };
-          }
+        if (
+          options.resolveLinks &&
+          rows.some(
+            (row) =>
+              (row.metadata as Record<string, unknown> | undefined)?.type ===
+              '$>',
+          )
+        ) {
+          return unsupported('link resolution');
+        }
 
-          const cursor = db
-            .collection('stream_events')
-            .find(filter, { session })
-            .sort({ revision: backwards ? -1 : 1 })
-            .limit(options.count === undefined ? 100 : toNumber(options.count));
-          const rows = await this.readCursor(cursor, cursorCleanup, () =>
-            cursor.toArray(),
-          );
+        return rows.map((row) => this.mapRow(row));
+      };
 
-          if (
-            options.resolveLinks &&
-            rows.some(
-              (row) =>
-                (row.metadata as Record<string, unknown> | undefined)?.type ===
-                '$>',
-            )
-          ) {
-            return unsupported('link resolution');
-          }
-
-          return rows.map((row) => this.mapRow(row));
-        },
-        { readConcern: { level: 'snapshot' } },
-      );
+      return borrowedSession
+        ? await readSnapshot()
+        : await session.withTransaction(readSnapshot, {
+            readConcern: { level: 'snapshot' },
+          });
     } finally {
-      await session.endSession();
+      if (!borrowedSession) {
+        await session.endSession();
+      }
+
       cleanup.cleanup = cursorCleanup.cleanup;
     }
   }
@@ -182,6 +216,7 @@ export class MongoEventStoreReader {
     all: NonNullable<NonNullable<ReadReq['options']>['all']>,
     options: NonNullable<ReadReq['options']>,
     cleanup: OrdinaryCleanup,
+    session?: ClientSession,
   ): Promise<ReadResp[]> {
     const backwards = isBackwardsRead(options.readDirection);
     const boundary = all.position
@@ -201,7 +236,10 @@ export class MongoEventStoreReader {
       .getClient()
       .db(this.infrastructure.getDatabaseName())
       .collection('stream_events')
-      .find(filter, { readConcern: { level: 'majority' } })
+      .find(
+        filter,
+        session ? { session } : { readConcern: { level: 'majority' } },
+      )
       .sort({ position: backwards ? -1 : 1 })
       .limit(options.count === undefined ? 100 : toNumber(options.count));
     const rows = await this.readCursor(cursor, cleanup, () => cursor.toArray());
@@ -421,7 +459,7 @@ export class MongoEventStoreReader {
               );
               const visibleRevision = Math.max(
                 lastRevision,
-                visibleFrom(state ?? {}, policy) - 1,
+                visibleFrom(state ?? {}, policy, streamName) - 1,
               );
 
               if (!state || state.deleted) {

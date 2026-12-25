@@ -1,0 +1,5 @@
+syntax = "proto3";
+package mongoauth;
+service Authentication { rpc Check(CheckRequest) returns (CheckResponse); }
+message CheckRequest {}
+message CheckResponse { string login = 1; repeated string groups = 2; }

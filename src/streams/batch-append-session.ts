@@ -53,6 +53,7 @@ export class BatchAppendSession {
       correlationId: BatchAppendReq['correlationId'],
     ) => string,
     private readonly mapServiceError: (error: unknown) => Error,
+    private readonly onSessionClose: () => void = () => {},
   ) {}
 
   onData(message: BatchAppendReq): void {
@@ -305,7 +306,12 @@ export class BatchAppendSession {
   }
 
   onClose(): void {
+    if (this.streamClosed) {
+      return;
+    }
+
     this.streamClosed = true;
+    this.onSessionClose();
     this.clearPending();
     processBytes -= this.tombstoneBytes;
     this.tombstoneBytes = 0;

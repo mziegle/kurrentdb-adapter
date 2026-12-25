@@ -32,6 +32,8 @@ export type EventStoreStatsSnapshot = {
 
 /** Cancellation is advisory: it does not imply a write was rolled back. */
 export interface WriteRequestContext {
+  /** Transport credentials; the backend must authenticate, not trust claims. */
+  authorizationMetadata?: import('@grpc/grpc-js').Metadata;
   signal: AbortSignal;
   /** Absolute Unix time in milliseconds, when finite. */
   deadline?: number;

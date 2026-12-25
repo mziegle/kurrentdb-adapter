@@ -138,8 +138,8 @@ function readMetadataInteger(
     return null;
   }
 
-  if (!Number.isInteger(value)) {
-    throw new Error(`Stream metadata field "${key}" must be an integer.`);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`Stream metadata field "${key}" must be a safe integer.`);
   }
 
   return value as number;

@@ -218,6 +218,18 @@ export class PostgresProtocolService {
     };
   }
 
+  createBatchAppendAccessDeniedStatus(): BatchAppendResp['error'] {
+    return {
+      code: Code.PERMISSION_DENIED,
+      message: 'AccessDenied',
+      // The reference omits the Any value field for its empty AccessDenied.
+      details: {
+        typeUrl: 'type.googleapis.com/event_store.client.AccessDenied',
+        type_url: 'type.googleapis.com/event_store.client.AccessDenied',
+      } as Any & { type_url: string },
+    };
+  }
+
   createBatchAppendTimeoutStatus(): BatchAppendResp['error'] {
     return {
       code: Code.DEADLINE_EXCEEDED,

@@ -514,7 +514,7 @@ export function runMongoStreamStateCases(
       }
     };
 
-    await expect(read()).rejects.toThrow(/safe integer/i);
+    await expect(read()).rejects.toThrow('UnavailableError');
   });
 
   it('rejects an unsafe stream read revision rather than rounding it', async () => {
@@ -530,7 +530,7 @@ export function runMongoStreamStateCases(
       }
     };
 
-    await expect(read()).rejects.toThrow(/safe integer/i);
+    await expect(read()).rejects.toThrow('UnavailableError');
   });
 
   it('matches KurrentDB when retrying an exact NO_STREAM append', async () => {

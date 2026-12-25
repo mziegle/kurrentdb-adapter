@@ -1,4 +1,5 @@
-import { Controller, Inject } from '@nestjs/common';
+import { Controller, Inject, UseGuards } from '@nestjs/common';
+import { ReadAuthGuard } from '../security/read-auth.guard';
 import {
   GrpcMethod,
   GrpcStreamCall,
@@ -18,6 +19,9 @@ import {
 } from '../interfaces/streams';
 import { Observable } from 'rxjs';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createTimestamp, toNumber } from '../postgres/postgres-value';
 import {
   EVENT_STORE_BACKEND,
   EventStoreBackend,
@@ -48,16 +52,63 @@ import { BatchAppendSession } from './batch-append-session';
 import { createWriteContext } from './write-context';
 import { GroupDispatchError } from '../mongodb/group-dispatcher';
 import { PostgresProtocolService } from '../postgres/postgres-protocol.service';
+import { PostgresEventStoreService } from '../postgres/postgres-event-store.service';
+import { MongoEventStoreService } from '../mongodb/mongodb-event-store.service';
+import { mongoTestWriteAuthEnabled } from '../mongodb/mongodb-test-write-auth';
+
+function experimentalWriteAuthEnabled(): boolean {
+  return (
+    (process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
+      process.env.MONGODB_TEST_WRITE_AUTH !== 'false') ||
+    (process.env.EXPERIMENTAL_WRITE_AUTH !== undefined &&
+      process.env.EXPERIMENTAL_WRITE_AUTH !== 'false')
+  );
+}
+
+let activeBatchAppendSessions = 0;
+
+function optionalBatchLimit(name: string, maximum: number): number | undefined {
+  const value = process.env[name];
+
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error(`Invalid ${name}`);
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed > maximum) {
+    throw new Error(`Invalid ${name}`);
+  }
+
+  return parsed;
+}
 
 @Controller()
 export class StreamsController {
+  private readonly batchSessions = new Set<() => void>();
+  private shuttingDown = false;
+
+  onModuleDestroy(): void {
+    this.shuttingDown = true;
+
+    for (const close of this.batchSessions) {
+      close();
+    }
+  }
+
   constructor(
     @Inject(EVENT_STORE_BACKEND)
     private readonly eventStore: EventStoreBackend,
     private readonly stats: AdapterStatsService,
+    private readonly readAuth?: ReadAuthGuard,
   ) {}
 
   @GrpcMethod('Streams', 'read')
+  @UseGuards(ReadAuthGuard)
   read(
     request: ReadReq,
     metadata?: Metadata,
@@ -89,13 +140,36 @@ export class StreamsController {
 
       call?.on('cancelled', cancelHandler);
 
+      if (call?.cancelled) {
+        cancelHandler();
+      }
+
       void (async () => {
         try {
           if (request.options?.subscription) {
-            for await (const response of this.eventStore.subscribeToStream(
-              request,
-              () => cancelled,
-            )) {
+            const securedSubscription =
+              process.env.EXPERIMENTAL_READ_AUTH === 'true'
+                ? this.readAuth?.takeSubscription(request)
+                : undefined;
+
+            if (
+              process.env.EXPERIMENTAL_READ_AUTH === 'true' &&
+              !securedSubscription
+            ) {
+              throw new RpcException({
+                code: status.UNAVAILABLE,
+                message: 'Secure subscription unavailable',
+              });
+            }
+
+            const responses = securedSubscription
+              ? this.secureSubscription(
+                  securedSubscription,
+                  readLifetime.signal,
+                )
+              : this.eventStore.subscribeToStream(request, () => cancelled);
+
+            for await (const response of responses) {
               if (cancelled) {
                 return;
               }
@@ -116,7 +190,16 @@ export class StreamsController {
             return;
           }
 
-          const responses = await this.eventStore.read(request);
+          const secured = this.readAuth?.takeResult(request);
+
+          if (process.env.EXPERIMENTAL_READ_AUTH === 'true' && !secured) {
+            throw new RpcException({
+              code: status.UNAVAILABLE,
+              message: 'Secure read unavailable',
+            });
+          }
+
+          const responses = secured ?? (await this.eventStore.read(request));
 
           appLogger.debug(
             {
@@ -161,6 +244,58 @@ export class StreamsController {
         call?.off('cancelled', cancelHandler);
       };
     });
+  }
+
+  private async *secureSubscription(
+    session: {
+      initial: ReadResp[];
+      next: (cursor: number) => Promise<ReadResp[]>;
+    },
+    signal: AbortSignal,
+  ): AsyncGenerator<ReadResp> {
+    let cursor = -1;
+    let page = session.initial;
+    let caughtUp = false;
+
+    yield { confirmation: { subscriptionId: randomUUID() } };
+
+    while (!signal.aborted) {
+      for (const response of page) {
+        const revision = response.event?.event?.streamRevision;
+
+        if (
+          revision === undefined ||
+          !Number.isSafeInteger(toNumber(revision)) ||
+          toNumber(revision) <= cursor
+        ) {
+          throw new RpcException({
+            code: status.FAILED_PRECONDITION,
+            message: 'Unsupported subscription cursor',
+          });
+        }
+
+        cursor = toNumber(revision);
+        yield response;
+      }
+
+      if (page.length === 0) {
+        if (!caughtUp) {
+          yield {
+            caughtUp: {
+              timestamp: createTimestamp(),
+              streamRevision: cursor >= 0 ? cursor : undefined,
+            },
+          };
+          caughtUp = true;
+        }
+
+        await sleep(250, undefined, { signal });
+      }
+
+      if (!signal.aborted) {
+        page = await session.next(cursor);
+      }
+    }
   }
 
   private summarizeReadRequest(request: ReadReq): string {
@@ -257,6 +392,26 @@ export class StreamsController {
     call: ServerReadableStream<AppendReq, AppendResp>,
     callback: sendUnaryData<AppendResp>,
   ): void {
+    // MongoDB is admitted only by the isolated test-mode guard.
+    if (
+      experimentalWriteAuthEnabled() &&
+      !(this.eventStore instanceof PostgresEventStoreService) &&
+      !(
+        this.eventStore instanceof MongoEventStoreService &&
+        mongoTestWriteAuthEnabled()
+      )
+    ) {
+      callback(
+        new GrpcStatusError(
+          'Append is not authorized',
+          status.PERMISSION_DENIED,
+        ),
+        null,
+      );
+
+      return;
+    }
+
     logHotPath('gRPC Streams.Append', {
       summary: summarizeGrpcMetadata(call.metadata),
       trace: {
@@ -265,6 +420,8 @@ export class StreamsController {
     });
     const operation = this.stats.startOperation('append');
     const writeContext = createWriteContext(call, undefined, false);
+
+    writeContext.context.authorizationMetadata = call.metadata.clone();
     let completed = false;
     const messages: AppendReq[] = [];
 
@@ -308,6 +465,20 @@ export class StreamsController {
     metadata?: Metadata,
     call?: ServerUnaryCall<DeleteReq, DeleteResp>,
   ): Promise<DeleteResp> | Observable<DeleteResp> | DeleteResp {
+    if (
+      experimentalWriteAuthEnabled() &&
+      !(this.eventStore instanceof PostgresEventStoreService) &&
+      !(
+        this.eventStore instanceof MongoEventStoreService &&
+        mongoTestWriteAuthEnabled()
+      )
+    ) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Delete is not authorized',
+      });
+    }
+
     logHotPath('gRPC Streams.Delete', {
       summary: summarizeGrpcMetadata(metadata),
       trace: {
@@ -317,6 +488,10 @@ export class StreamsController {
     });
     const operation = this.stats.startOperation('delete');
     const writeContext = call ? createWriteContext(call) : undefined;
+
+    if (writeContext && metadata) {
+      writeContext.context.authorizationMetadata = metadata.clone();
+    }
 
     return (async () => {
       try {
@@ -343,6 +518,20 @@ export class StreamsController {
     metadata?: Metadata,
     call?: ServerUnaryCall<TombstoneReq, TombstoneResp>,
   ): Promise<TombstoneResp> | Observable<TombstoneResp> | TombstoneResp {
+    if (
+      experimentalWriteAuthEnabled() &&
+      !(this.eventStore instanceof PostgresEventStoreService) &&
+      !(
+        this.eventStore instanceof MongoEventStoreService &&
+        mongoTestWriteAuthEnabled()
+      )
+    ) {
+      throw new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Tombstone is not authorized',
+      });
+    }
+
     logHotPath('gRPC Streams.Tombstone', {
       summary: summarizeGrpcMetadata(metadata),
       trace: {
@@ -352,6 +541,10 @@ export class StreamsController {
     });
     const operation = this.stats.startOperation('tombstone');
     const writeContext = call ? createWriteContext(call) : undefined;
+
+    if (writeContext && metadata) {
+      writeContext.context.authorizationMetadata = metadata.clone();
+    }
 
     return (async () => {
       try {
@@ -374,12 +567,101 @@ export class StreamsController {
 
   @GrpcStreamCall('Streams', 'batchAppend')
   batchAppend(call: ServerDuplexStream<BatchAppendReq, BatchAppendResp>): void {
+    // Admit only backends with per-group authorization; unsupported modes fail closed.
+    if (
+      experimentalWriteAuthEnabled() &&
+      !(
+        (process.env.EXPERIMENTAL_WRITE_AUTH === 'true' &&
+          this.eventStore instanceof PostgresEventStoreService) ||
+        (this.eventStore instanceof MongoEventStoreService &&
+          mongoTestWriteAuthEnabled())
+      )
+    ) {
+      call.emit(
+        'error',
+        new GrpcStatusError(
+          'Batch append is not authorized',
+          status.PERMISSION_DENIED,
+        ),
+      );
+
+      return;
+    }
+
     logHotPath('gRPC Streams.BatchAppend', {
       summary: summarizeGrpcMetadata(call.metadata),
       trace: {
         metadata: extractGrpcMetadata(call.metadata),
       },
     });
+
+    let cap: number | undefined;
+    let lifetime: number | undefined;
+
+    try {
+      cap = optionalBatchLimit(
+        'BATCH_APPEND_MAX_SESSIONS',
+        Number.MAX_SAFE_INTEGER,
+      );
+      lifetime = optionalBatchLimit(
+        'BATCH_APPEND_MAX_SESSION_MS',
+        2_147_483_647,
+      );
+    } catch {
+      call.emit(
+        'error',
+        new GrpcStatusError(
+          'Invalid BatchAppend session configuration',
+          status.UNAVAILABLE,
+        ),
+      );
+
+      return;
+    }
+
+    if (
+      this.shuttingDown ||
+      (cap !== undefined && activeBatchAppendSessions >= cap)
+    ) {
+      call.emit(
+        'error',
+        new GrpcStatusError(
+          this.shuttingDown
+            ? 'Server shutting down'
+            : 'Batch append session capacity exceeded',
+          this.shuttingDown ? status.UNAVAILABLE : status.RESOURCE_EXHAUSTED,
+        ),
+      );
+
+      return;
+    }
+
+    activeBatchAppendSessions++;
+    const timer =
+      lifetime === undefined
+        ? undefined
+        : setTimeout(() => {
+            session.onClose();
+            call.emit(
+              'error',
+              new GrpcStatusError(
+                'Batch append session lifetime exceeded; in-flight outcomes may be unknown',
+                status.DEADLINE_EXCEEDED,
+              ),
+            );
+          }, lifetime);
+
+    timer?.unref();
+
+    const closeForShutdown = () => {
+      session.onClose();
+      call.emit(
+        'error',
+        new GrpcStatusError('Server shutting down', status.UNAVAILABLE),
+      );
+    };
+
+    this.batchSessions.add(closeForShutdown);
     const session = new BatchAppendSession(
       call,
       (requestGroup, enqueueResponse, startedAt, retainUntil) =>
@@ -392,6 +674,11 @@ export class StreamsController {
         ),
       (correlationId) => this.getBatchAppendCorrelationKey(correlationId),
       (error) => this.mapServiceError(error),
+      () => {
+        clearTimeout(timer);
+        activeBatchAppendSessions--;
+        this.batchSessions.delete(closeForShutdown);
+      },
     );
 
     call.on('data', (message: BatchAppendReq) => {
@@ -427,6 +714,7 @@ export class StreamsController {
     const writeContext = createWriteContext(call, groupDeadline);
 
     writeContext.context.retainUntil = retainUntil;
+    writeContext.context.authorizationMetadata = call.metadata.clone();
 
     try {
       let response: BatchAppendResp;
@@ -450,6 +738,18 @@ export class StreamsController {
       operation.succeeded();
     } catch (error: unknown) {
       operation.failed();
+
+      if (
+        error instanceof GrpcStatusError &&
+        error.code === status.UNAUTHENTICATED
+      ) {
+        if (!call.destroyed) {
+          call.emit('error', error);
+        }
+
+        return;
+      }
+
       const response = this.createBatchAppendErrorResponse(
         error,
         requestGroup[0]?.correlationId,
@@ -490,6 +790,17 @@ export class StreamsController {
       streamExists: options?.streamExists,
     };
 
+    if (
+      error instanceof GrpcStatusError &&
+      error.code === status.PERMISSION_DENIED
+    ) {
+      return {
+        ...responseFields,
+        error:
+          new PostgresProtocolService().createBatchAppendAccessDeniedStatus(),
+      };
+    }
+
     if (error instanceof GroupDispatchError) {
       // Only a pre-dispatch cancellation can be reported as a timeout.
       const protocol = new PostgresProtocolService();
@@ -523,7 +834,11 @@ export class StreamsController {
       };
     }
 
-    return undefined;
+    // A backend failure may have happened after a commit; never imply rollback.
+    return {
+      ...responseFields,
+      error: new PostgresProtocolService().createBatchAppendUnknownStatus(),
+    };
   }
 
   private getBatchAppendDeadline(
@@ -646,6 +961,10 @@ export class StreamsController {
   }
 
   private createRpcException(error: unknown): RpcException {
+    if (error instanceof RpcException) {
+      return error;
+    }
+
     const mapped = this.mapServiceError(error);
 
     if (mapped instanceof GrpcStatusError) {

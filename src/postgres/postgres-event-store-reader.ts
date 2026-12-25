@@ -47,7 +47,10 @@ export class PostgresEventStoreReader {
     private readonly subscriptions: PostgresSubscriptionService,
   ) {}
 
-  async read(request: ReadReq): Promise<ReadResp[]> {
+  async read(
+    request: ReadReq,
+    client: Pool | PoolClient = this.pool,
+  ): Promise<ReadResp[]> {
     const options = request.options;
 
     if (!options) {
@@ -69,11 +72,11 @@ export class PostgresEventStoreReader {
         options.stream.streamIdentifier.streamName,
       );
 
-      return this.readStreamSnapshot(streamName, options);
+      return this.readStreamSnapshot(streamName, options, client);
     }
 
     if (options.all) {
-      return this.readAllSnapshot(options);
+      return this.readAllSnapshot(options, client);
     }
 
     throw new Error('Only stream and $all reads are currently supported.');
@@ -102,6 +105,24 @@ export class PostgresEventStoreReader {
     }
 
     this.assertSupportedReadCombination(options, streamOptionCase);
+
+    if (options.stream) {
+      this.resolveReadBoundary(options);
+    }
+
+    if (options.all?.position) {
+      toNumber(options.all.position.commitPosition);
+      toNumber(options.all.position.preparePosition);
+    }
+
+    if (options.stream?.streamIdentifier?.streamName) {
+      const name = decodeStreamName(options.stream.streamIdentifier.streamName);
+      const state = await getStreamRetentionPolicy(this.pool, name);
+
+      if (state.deletedAt) {
+        toNumber(state.currentGeneration + 1);
+      }
+    }
 
     yield {
       confirmation: {
@@ -141,7 +162,7 @@ export class PostgresEventStoreReader {
   ): AsyncGenerator<ReadResp> {
     const streamState = await getStreamRetentionPolicy(this.pool, streamName);
     const activeGeneration = streamState.deletedAt
-      ? streamState.currentGeneration + 1
+      ? toNumber(streamState.currentGeneration + 1)
       : streamState.currentGeneration;
     let nextRevisionExclusive = await this.resolveStreamSubscriptionBoundary(
       streamName,
@@ -151,6 +172,11 @@ export class PostgresEventStoreReader {
 
     while (!isCancelled()) {
       const versionBeforeRead = this.subscriptions.getStreamVersion(streamName);
+      // Capture the watermark before the row query: a later watermark could
+      // include an event committed after an empty query and skip it forever.
+      const caughtUpRevision = !caughtUp
+        ? ((await this.getCurrentRevision(this.pool, streamName)) ?? -1)
+        : -1;
       const rows = await this.readStreamSubscriptionRows(
         streamName,
         activeGeneration,
@@ -164,16 +190,24 @@ export class PostgresEventStoreReader {
           }
 
           nextRevisionExclusive = toNumber(row.stream_revision);
-          yield this.protocol.mapRowToReadResponse(row);
+          const response = this.protocol.mapRowToReadResponse(row);
+
+          if (row.is_tombstone) {
+            // proto-loader serializes decimal strings losslessly as uint64. The
+            // generated TS interface uses number, which cannot hold this value.
+            response.event!.event!.streamRevision =
+              '9223372036854775807' as unknown as number;
+            yield response;
+            throw new StreamDeletedServiceError(streamName);
+          }
+
+          yield response;
         }
 
         continue;
       }
 
       if (!caughtUp) {
-        const caughtUpRevision =
-          (await this.getCurrentRevision(this.pool, streamName)) ?? -1;
-
         nextRevisionExclusive = Math.max(
           nextRevisionExclusive,
           caughtUpRevision,
@@ -281,6 +315,9 @@ export class PostgresEventStoreReader {
       const versionBeforeRead = this.subscriptions.getStreamVersion(
         POSTGRES_ALL_STREAM_KEY,
       );
+      const caughtUpPosition = !caughtUp
+        ? await this.getCurrentGlobalPosition()
+        : null;
       const rows = await this.readAllSubscriptionRows(
         nextPositionExclusive,
         options.filter,
@@ -300,8 +337,6 @@ export class PostgresEventStoreReader {
       }
 
       if (!caughtUp) {
-        const caughtUpPosition = await this.getCurrentGlobalPosition();
-
         nextPositionExclusive = Math.max(
           nextPositionExclusive,
           caughtUpPosition ?? -1,
@@ -349,7 +384,10 @@ export class PostgresEventStoreReader {
   private async readStreamSnapshot(
     streamName: string,
     options: NonNullable<ReadReq['options']>,
+    client: Pool | PoolClient,
   ): Promise<ReadResp[]> {
+    const boundary = this.resolveReadBoundary(options);
+
     if (streamName === POSTGRES_SERVER_INFO_STREAM) {
       return [
         this.protocol.createSyntheticReadResponse(streamName, '$ServerInfo'),
@@ -363,7 +401,10 @@ export class PostgresEventStoreReader {
       return this.protocol.createExistingEmptyStreamReadResponses(options);
     }
 
-    const streamState = await this.getReadStreamSnapshotState(streamName);
+    const streamState = await this.getReadStreamSnapshotState(
+      streamName,
+      client,
+    );
 
     if (getReadableCurrentRevision(streamState) === null) {
       return [
@@ -381,7 +422,6 @@ export class PostgresEventStoreReader {
     const isBackwards = isBackwardsRead(options.readDirection);
     const order = isBackwards ? 'DESC' : 'ASC';
     const comparator = isBackwards ? '<=' : '>=';
-    const boundary = this.resolveReadBoundary(options);
 
     const params: Array<number | string> = [
       streamName,
@@ -399,7 +439,7 @@ export class PostgresEventStoreReader {
 
     params.push(limit);
 
-    const result = await this.pool.query<PersistedEventRow>(
+    const result = await client.query<PersistedEventRow>(
       `
         SELECT
           events.global_position,
@@ -427,8 +467,9 @@ export class PostgresEventStoreReader {
 
   private async getReadStreamSnapshotState(
     streamName: string,
+    client: Pool | PoolClient,
   ): Promise<StreamRetentionPolicy> {
-    const result = await this.pool.query<
+    const result = await client.query<
       StreamStateRow & {
         fallback_generation: string | number | null;
         fallback_revision: string | number | null;
@@ -512,6 +553,7 @@ export class PostgresEventStoreReader {
 
   private async readAllSnapshot(
     options: NonNullable<ReadReq['options']>,
+    client: Pool | PoolClient,
   ): Promise<ReadResp[]> {
     const limit = options.count !== undefined ? toNumber(options.count) : 100;
     const isBackwards = isBackwardsRead(options.readDirection);
@@ -543,7 +585,7 @@ export class PostgresEventStoreReader {
     const whereClause =
       whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
-    const result = await this.pool.query<PersistedEventRow>(
+    const result = await client.query<PersistedEventRow>(
       `
         SELECT
           events.global_position,
@@ -639,8 +681,10 @@ export class PostgresEventStoreReader {
     streamName: string,
     streamGeneration: number,
     nextRevisionExclusive: number,
-  ): Promise<PersistedEventRow[]> {
-    const result = await this.pool.query<PersistedEventRow>(
+  ): Promise<Array<PersistedEventRow & { is_tombstone: boolean }>> {
+    const result = await this.pool.query<
+      PersistedEventRow & { is_tombstone: boolean }
+    >(
       `
         SELECT
           events.global_position,
@@ -651,14 +695,17 @@ export class PostgresEventStoreReader {
           events.created_at,
           events.metadata,
           events.custom_metadata,
-          events.data
+          events.data,
+          (tombstones.last_position = events.global_position) IS TRUE AS is_tombstone
         FROM stream_events events
         LEFT JOIN stream_retention_policies retention
           ON retention.stream_name = events.stream_name
+        LEFT JOIN tombstoned_streams tombstones
+          ON tombstones.stream_name = events.stream_name
         WHERE events.stream_name = $1
-          AND events.stream_generation = $2
+          AND (events.stream_generation >= $2 OR tombstones.last_position = events.global_position)
           AND events.stream_revision > $3
-          AND ${buildRetentionVisibilityClause('events', 'retention')}
+          AND (${buildRetentionVisibilityClause('events', 'retention')} OR tombstones.last_position = events.global_position)
         ORDER BY events.stream_revision ASC
         LIMIT 100
       `,
@@ -826,21 +873,19 @@ export class PostgresEventStoreReader {
     if (all.position !== undefined) {
       const commitPosition = toNumber(all.position.commitPosition);
 
+      toNumber(all.position.preparePosition);
+
       return isBackwardsRead(options.readDirection)
         ? commitPosition - 1
         : commitPosition;
     }
 
     if (all.start !== undefined) {
-      return isBackwardsRead(options.readDirection)
-        ? Number.MAX_SAFE_INTEGER
-        : 0;
+      return isBackwardsRead(options.readDirection) ? null : 0;
     }
 
     if (all.end !== undefined) {
-      return isBackwardsRead(options.readDirection)
-        ? Number.MAX_SAFE_INTEGER
-        : null;
+      return null;
     }
 
     return null;

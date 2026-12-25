@@ -3,7 +3,13 @@ import {
   getAppendMismatch,
   matchesExpectedStreamState,
 } from './mongodb-append-expectation';
-import { status } from '@grpc/grpc-js';
+import { Metadata, status } from '@grpc/grpc-js';
+import { RpcException } from '@nestjs/microservices';
+import { MongoPrincipalService } from './mongodb-principal.service';
+import { mongoTestWriteAuthEnabled } from './mongodb-test-write-auth';
+import { authorizeMongoAppend } from './mongodb-write-authorization';
+import { GrpcStatusError } from '../event-store/event-store.errors';
+import { evaluateAcl } from '../security/acl';
 import { Binary, ClientSession, Db, Document } from 'mongodb';
 import { StreamDeletedServiceError } from '../event-store/event-store.errors';
 import { randomUUID } from 'node:crypto';
@@ -52,6 +58,65 @@ export class MongoEventStoreService
   implements EventStoreBackend
 {
   private readonly protocol = new PostgresProtocolService();
+  private rejectUnsupportedSecureMutation(): void {
+    if (
+      !mongoTestWriteAuthEnabled() &&
+      ((process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
+        process.env.MONGODB_TEST_WRITE_AUTH !== 'false') ||
+        (process.env.EXPERIMENTAL_WRITE_AUTH !== undefined &&
+          process.env.EXPERIMENTAL_WRITE_AUTH !== 'false'))
+    ) {
+      throw new GrpcStatusError(
+        'Mongo mutation not authorized',
+        status.PERMISSION_DENIED,
+      );
+    }
+  }
+
+  private async authorizeDeleteInTransaction(
+    db: Db,
+    session: ClientSession,
+    streamName: string,
+    secured: boolean,
+    context?: WriteRequestContext,
+  ): Promise<void> {
+    if (!secured) {
+      this.rejectUnsupportedSecureMutation();
+
+      return;
+    }
+
+    if (!mongoTestWriteAuthEnabled()) {
+      throw new GrpcStatusError(
+        'Mongo mutation not authorized',
+        status.PERMISSION_DENIED,
+      );
+    }
+
+    await authorizeMongoAppend(
+      this.infrastructure.getClient(),
+      db,
+      session,
+      streamName,
+      context?.authorizationMetadata,
+      'delete',
+    );
+    await db
+      .collection('authorization_global_fence')
+      .updateOne(
+        { _id: 'security' } as Document,
+        { $set: { token: randomUUID() } },
+        { upsert: true, session },
+      );
+    await db.collection('authorization_fences').updateOne(
+      {
+        _id: streamName.startsWith('$$') ? streamName.slice(2) : streamName,
+      } as Document,
+      { $set: { token: randomUUID() } },
+      { upsert: true, session },
+    );
+  }
+
   private readonly reader = new MongoEventStoreReader(
     this.infrastructure,
     this.subscriptionNotifier,
@@ -63,6 +128,176 @@ export class MongoEventStoreService
 
   read(request: ReadReq): Promise<ReadResp[]> {
     return this.reader.read(request);
+  }
+
+  /** Isolated experimental entry point; not wired to the public RPC server. */
+  async readAuthenticated(
+    request: ReadReq,
+    metadata: Metadata,
+  ): Promise<ReadResp[]> {
+    const denied = () =>
+      new RpcException({
+        code: status.PERMISSION_DENIED,
+        message: 'Read not authorized',
+      });
+
+    return this.trackRead(async (cleanup) => {
+      const client = this.infrastructure.getClient();
+      const db = client.db(this.infrastructure.getDatabaseName());
+      const session = client.startSession();
+
+      cleanup.cleanup = 'unconfirmed';
+      const cursorCleanup: OrdinaryCleanup = { cleanup: 'complete' };
+
+      try {
+        return await session.withTransaction(
+          async () => {
+            if (!metadata?.get('authorization').length) {
+              throw denied();
+            }
+
+            const principal = await new MongoPrincipalService(
+              client,
+              this.infrastructure.getDatabaseName(),
+            ).authenticateWithSession(metadata, session, (work) =>
+              this.readOne(cursorCleanup, work),
+            );
+            const options = request.options;
+            const bytes = options?.stream?.streamIdentifier?.streamName;
+            const raw =
+              options?.all && !options.stream
+                ? '$all'
+                : bytes
+                  ? Buffer.from(bytes).toString('utf8')
+                  : '';
+            const count =
+              options?.count === undefined ? NaN : toNumber(options.count);
+
+            if (
+              !raw ||
+              (options?.all && options.stream) ||
+              options?.subscription ||
+              options?.resolveLinks ||
+              !Number.isSafeInteger(count) ||
+              count < 1 ||
+              count > 1000
+            ) {
+              throw denied();
+            }
+
+            const isMeta = raw.startsWith('$$');
+            const stream = isMeta ? raw.slice(2) : raw;
+
+            if (!stream) {
+              throw denied();
+            }
+
+            const state = async (
+              name: string,
+            ): Promise<Record<string, unknown>> => {
+              const collection = db.collection('stream_events');
+              const streamState = await this.readOne(cursorCleanup, () =>
+                db
+                  .collection('streams')
+                  .findOne({ _id: name } as Document, { session }),
+              );
+
+              if (streamState?.deleted || streamState?.tombstoned) {
+                throw new Error('Authorization state deleted');
+              }
+
+              const row = await this.readOne(cursorCleanup, () =>
+                collection.findOne(
+                  { streamName: name, generation: 0 },
+                  { session, sort: { revision: -1 } },
+                ),
+              );
+
+              if (!row) {
+                if (
+                  streamState ||
+                  (await this.readOne(cursorCleanup, () =>
+                    collection.findOne({ streamName: name }, { session }),
+                  ))
+                ) {
+                  throw new Error('Authorization state unavailable');
+                }
+
+                return {};
+              }
+
+              if (!streamState || streamState.revision !== row.revision) {
+                throw new Error('Inconsistent authorization state');
+              }
+
+              const data = toBuffer(row.data as Binary | Buffer);
+
+              if (data.length > 65536) {
+                throw new Error('Authorization state too large');
+              }
+
+              const value: unknown = JSON.parse(data.toString('utf8'));
+
+              if (!value || typeof value !== 'object' || Array.isArray(value)) {
+                throw new Error('Invalid authorization state');
+              }
+
+              return value as Record<string, unknown>;
+            };
+
+            const acl = await state(`$$${stream}`);
+            const settings = await state('$settings');
+
+            if (
+              !evaluateAcl({
+                stream,
+                action: isMeta ? 'metaread' : 'read',
+                principal: {
+                  username: principal.login,
+                  groups: [...principal.groups],
+                },
+                metadata: acl,
+                defaultsKnown: true,
+                userDefault: settings.$userStreamAcl,
+                systemDefault: settings.$systemStreamAcl,
+              })
+            ) {
+              throw denied();
+            }
+
+            return this.reader.readWithSession(request, session);
+          },
+          { readConcern: { level: 'snapshot' } },
+        );
+      } catch (error) {
+        if (error instanceof RpcException) {
+          throw error;
+        }
+
+        if (error instanceof StreamDeletedServiceError) {
+          const trailers = new Metadata();
+
+          trailers.set('exception', 'stream-deleted');
+          trailers.set('stream-name', error.streamName);
+          throw new RpcException({
+            code: status.FAILED_PRECONDITION,
+            message: 'Stream deleted.',
+            metadata: trailers,
+          });
+        }
+
+        throw new RpcException({
+          code: status.UNAVAILABLE,
+          message: 'Read unavailable',
+        });
+      } finally {
+        await session.endSession();
+
+        if (cursorCleanup.cleanup === 'complete') {
+          cleanup.cleanup = 'complete';
+        }
+      }
+    });
   }
 
   subscribeToStream(
@@ -77,6 +312,21 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<AppendResp> {
+    const secured = mongoTestWriteAuthEnabled();
+
+    if (
+      ((process.env.MONGODB_TEST_WRITE_AUTH !== undefined &&
+        process.env.MONGODB_TEST_WRITE_AUTH !== 'false') ||
+        (process.env.EXPERIMENTAL_WRITE_AUTH !== undefined &&
+          process.env.EXPERIMENTAL_WRITE_AUTH !== 'false')) &&
+      !secured
+    ) {
+      throw new GrpcStatusError(
+        'Mongo append authorization unavailable',
+        status.PERMISSION_DENIED,
+      );
+    }
+
     if (cleanup) {
       cleanup.cleanup = 'complete';
     }
@@ -97,6 +347,7 @@ export class MongoEventStoreService
     );
 
     if (
+      !secured &&
       this.groupDispatcher &&
       !streamName.startsWith('$') &&
       options.any !== undefined &&
@@ -149,15 +400,36 @@ export class MongoEventStoreService
         }
 
         try {
-          const result = await session.withTransaction(() =>
-            this.appendInTransaction(
-              session,
-              db,
-              options,
-              streamName,
-              events,
-              policyUpdate,
-            ),
+          const result = await session.withTransaction(
+            async () => {
+              if (secured) {
+                if (!mongoTestWriteAuthEnabled()) {
+                  throw new GrpcStatusError(
+                    'Mongo append authorization unavailable',
+                    status.PERMISSION_DENIED,
+                  );
+                }
+
+                await authorizeMongoAppend(
+                  client,
+                  db,
+                  session,
+                  streamName,
+                  context?.authorizationMetadata,
+                );
+              }
+
+              return this.appendInTransaction(
+                session,
+                db,
+                options,
+                streamName,
+                events,
+                policyUpdate,
+                secured,
+              );
+            },
+            secured ? { readConcern: { level: 'snapshot' } } : undefined,
           );
 
           if (!result) {
@@ -222,6 +494,7 @@ export class MongoEventStoreService
     streamName: string,
     events: NonNullable<AppendReq['proposedMessage']>[],
     policyUpdate: ReturnType<typeof parseMetadataPolicyUpdate>,
+    secured = false,
   ): Promise<AppendResp> {
     // One transactional counter serializes writers before inspecting stream state.
     const counter = await db
@@ -231,6 +504,29 @@ export class MongoEventStoreService
         { $inc: { value: events.length || 1 } },
         { upsert: true, returnDocument: 'after', session },
       );
+
+    // The counter changes even for a mismatch, replay, or empty append.
+    if (secured) {
+      await db
+        .collection('authorization_global_fence')
+        .updateOne(
+          { _id: 'security' } as Document,
+          { $set: { token: randomUUID() } },
+          { upsert: true, session },
+        );
+      const canonical = streamName.startsWith('$$')
+        ? streamName.slice(2)
+        : streamName;
+
+      await db
+        .collection('authorization_fences')
+        .updateOne(
+          { _id: canonical } as Document,
+          { $set: { token: randomUUID() } },
+          { upsert: true, session },
+        );
+    }
+
     const state = await db
       .collection('streams')
       .findOne({ _id: streamName } as Document, { session });
@@ -273,6 +569,31 @@ export class MongoEventStoreService
           noPosition: {},
         },
       };
+    }
+
+    // This test-only primitive does not authorize writes or fence all inputs.
+    if (
+      process.env.NODE_ENV === 'test' &&
+      process.env.MONGODB_TEST_WRITE_FENCE === 'true'
+    ) {
+      await db
+        .collection('authorization_global_fence')
+        .updateOne(
+          { _id: 'security' } as Document,
+          { $set: { token: randomUUID() } },
+          { upsert: true, session },
+        );
+      const authorizationStream = streamName.startsWith('$$')
+        ? streamName.slice(2)
+        : streamName;
+
+      await db
+        .collection('authorization_fences')
+        .updateOne(
+          { _id: authorizationStream } as Document,
+          { $set: { token: randomUUID() } },
+          { upsert: true, session },
+        );
     }
 
     const lastPosition = safeInteger(counter!.value);
@@ -454,6 +775,9 @@ export class MongoEventStoreService
 
       if (
         error instanceof GroupDispatchError ||
+        (error instanceof GrpcStatusError &&
+          (error.code === status.PERMISSION_DENIED ||
+            error.code === status.UNAUTHENTICATED)) ||
         (error instanceof Error &&
           'code' in error &&
           error.code === status.OUT_OF_RANGE)
@@ -501,6 +825,9 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<DeleteResp> {
+    this.rejectUnsupportedSecureMutation();
+    const secured = mongoTestWriteAuthEnabled();
+
     if (cleanup) {
       cleanup.cleanup = 'complete';
     }
@@ -530,66 +857,79 @@ export class MongoEventStoreService
         }
 
         try {
-          return await session.withTransaction(async () => {
-            await db
-              .collection('counters')
-              .updateOne(
-                { _id: 'global' } as Document,
-                { $inc: { value: 0 } },
-                { upsert: true, session },
-              );
-            const state = await db
-              .collection('streams')
-              .findOne({ _id: streamName } as Document, { session });
-
-            if (state?.tombstoned) {
-              throw new StreamDeletedServiceError(streamName);
-            }
-
-            const current =
-              state?.revision === undefined || state.deleted
-                ? null
-                : safeInteger(state.revision);
-            const expected =
-              options.revision === undefined
-                ? undefined
-                : toNumber(options.revision);
-
-            if (!matchesExpectedStreamState(options, current, expected)) {
-              throw this.protocol.createWrongExpectedVersionError(
+          return await session.withTransaction(
+            async () => {
+              await this.authorizeDeleteInTransaction(
+                db,
+                session,
                 streamName,
-                expected,
-                current,
+                secured,
+                context,
               );
-            }
+              await db
+                .collection('counters')
+                .updateOne(
+                  { _id: 'global' } as Document,
+                  { $inc: { value: 0 } },
+                  { upsert: true, session },
+                );
+              const state = await db
+                .collection('streams')
+                .findOne({ _id: streamName } as Document, { session });
 
-            if (current === null) {
-              return { noPosition: {} };
-            }
+              if (state?.tombstoned) {
+                throw new StreamDeletedServiceError(streamName);
+              }
 
-            const last = await db
-              .collection('stream_events')
-              .findOne(
-                { streamName, generation: 0, revision: current },
+              const current =
+                state?.revision === undefined || state.deleted
+                  ? null
+                  : safeInteger(state.revision);
+              const expected =
+                options.revision === undefined
+                  ? undefined
+                  : toNumber(options.revision);
+
+              if (!matchesExpectedStreamState(options, current, expected)) {
+                throw this.protocol.createWrongExpectedVersionError(
+                  streamName,
+                  expected,
+                  current,
+                );
+              }
+
+              if (current === null) {
+                return { noPosition: {} };
+              }
+
+              const last = await db
+                .collection('stream_events')
+                .findOne(
+                  { streamName, generation: 0, revision: current },
+                  { session },
+                );
+
+              await db.collection('streams').updateOne(
+                { _id: streamName } as Document,
+                {
+                  $set: {
+                    deleted: true,
+                    visibleFrom: safeInteger(current + 1),
+                  },
+                },
                 { session },
               );
+              const position = safeInteger(last!.position);
 
-            await db.collection('streams').updateOne(
-              { _id: streamName } as Document,
-              {
-                $set: {
-                  deleted: true,
-                  visibleFrom: safeInteger(current + 1),
+              return {
+                position: {
+                  commitPosition: position,
+                  preparePosition: position,
                 },
-              },
-              { session },
-            );
-            const position = safeInteger(last!.position);
-
-            return {
-              position: { commitPosition: position, preparePosition: position },
-            };
-          });
+              };
+            },
+            secured ? { readConcern: { level: 'snapshot' } } : undefined,
+          );
         } finally {
           await endOrdinarySession(session, cleanup);
         }
@@ -603,6 +943,9 @@ export class MongoEventStoreService
     context?: WriteRequestContext,
     cleanup?: OrdinaryCleanup,
   ): Promise<TombstoneResp> {
+    this.rejectUnsupportedSecureMutation();
+    const secured = mongoTestWriteAuthEnabled();
+
     if (cleanup) {
       cleanup.cleanup = 'complete';
     }
@@ -632,75 +975,88 @@ export class MongoEventStoreService
         }
 
         try {
-          return await session.withTransaction(async () => {
-            const counter = await db
-              .collection('counters')
-              .findOneAndUpdate(
-                { _id: 'global' } as Document,
-                { $inc: { value: 1 } },
-                { upsert: true, returnDocument: 'after', session },
-              );
-            const state = await db
-              .collection('streams')
-              .findOne({ _id: streamName } as Document, { session });
-
-            if (state?.tombstoned) {
-              throw new StreamDeletedServiceError(streamName);
-            }
-
-            const current =
-              state?.revision === undefined || state.deleted
-                ? null
-                : safeInteger(state.revision);
-            const expected =
-              options.revision === undefined
-                ? undefined
-                : toNumber(options.revision);
-
-            if (!matchesExpectedStreamState(options, current, expected)) {
-              throw this.protocol.createWrongExpectedVersionError(
+          return await session.withTransaction(
+            async () => {
+              await this.authorizeDeleteInTransaction(
+                db,
+                session,
                 streamName,
-                expected,
-                current,
+                secured,
+                context,
               );
-            }
+              const counter = await db
+                .collection('counters')
+                .findOneAndUpdate(
+                  { _id: 'global' } as Document,
+                  { $inc: { value: 1 } },
+                  { upsert: true, returnDocument: 'after', session },
+                );
+              const state = await db
+                .collection('streams')
+                .findOne({ _id: streamName } as Document, { session });
 
-            const revision = safeInteger(
-              (state?.revision === undefined
-                ? -1
-                : safeInteger(state.revision)) + 1,
-            );
-            const position = safeInteger(counter!.value);
+              if (state?.tombstoned) {
+                throw new StreamDeletedServiceError(streamName);
+              }
 
-            await db.collection('stream_events').insertOne(
-              {
-                streamName,
-                generation: 0,
-                revision,
-                eventId: randomUUID(),
-                position,
-                createdAt: new Date(),
-                metadata: {
-                  type: '$streamDeleted',
-                  'content-type': 'application/octet-stream',
+              const current =
+                state?.revision === undefined || state.deleted
+                  ? null
+                  : safeInteger(state.revision);
+              const expected =
+                options.revision === undefined
+                  ? undefined
+                  : toNumber(options.revision);
+
+              if (!matchesExpectedStreamState(options, current, expected)) {
+                throw this.protocol.createWrongExpectedVersionError(
+                  streamName,
+                  expected,
+                  current,
+                );
+              }
+
+              const revision = safeInteger(
+                (state?.revision === undefined
+                  ? -1
+                  : safeInteger(state.revision)) + 1,
+              );
+              const position = safeInteger(counter!.value);
+
+              await db.collection('stream_events').insertOne(
+                {
+                  streamName,
+                  generation: 0,
+                  revision,
+                  eventId: randomUUID(),
+                  position,
+                  createdAt: new Date(),
+                  metadata: {
+                    type: '$streamDeleted',
+                    'content-type': 'application/octet-stream',
+                  },
+                  customMetadata: Buffer.alloc(0),
+                  data: Buffer.alloc(0),
                 },
-                customMetadata: Buffer.alloc(0),
-                data: Buffer.alloc(0),
-              },
-              { session },
-            );
-            await db
-              .collection('streams')
-              .updateOne(
-                { _id: streamName } as Document,
-                { $set: { revision, tombstoned: true } },
-                { upsert: true, session },
+                { session },
               );
+              await db
+                .collection('streams')
+                .updateOne(
+                  { _id: streamName } as Document,
+                  { $set: { revision, tombstoned: true } },
+                  { upsert: true, session },
+                );
 
-            return {
-              position: { commitPosition: position, preparePosition: position },
-            };
-          });
+              return {
+                position: {
+                  commitPosition: position,
+                  preparePosition: position,
+                },
+              };
+            },
+            secured ? { readConcern: { level: 'snapshot' } } : undefined,
+          );
         } finally {
           await endOrdinarySession(session, cleanup);
         }
