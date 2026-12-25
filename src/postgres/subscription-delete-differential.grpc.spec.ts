@@ -221,11 +221,14 @@ describe('real Kurrent vs PostgreSQL subscription deletion differential', () => 
       console.log(JSON.stringify({ mode, expected, actual }));
 
       if (mode === 'deleted') {
-        // This test exercises subscription delivery. The reference's native
-        // finite read reports StreamNotFound after this sequence, independently
-        // of the subscription, whereas PostgreSQL returns the recreated event.
+        // The reference finite read has returned both not-found and the
+        // recreated event in this sequence. Keep these observations separate
+        // from the strict subscription comparison below.
         expect(actual.read).toEqual([{ type: 'new', revision: '1' }]);
-        expect(expected.read).toEqual([{ error: 'StreamNotFoundError' }]);
+        expect([
+          [{ error: 'StreamNotFoundError' }],
+          [{ type: 'new', revision: '1' }],
+        ]).toContainEqual(expected.read);
         expect({ ...actual, read: undefined }).toEqual({
           ...expected,
           read: undefined,
