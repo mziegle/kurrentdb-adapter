@@ -1,8 +1,8 @@
 import 'reflect-metadata';
+import './mongodb-write-auth-config-helper';
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { randomUUID, scryptSync } from 'node:crypto';
-import * as net from 'node:net';
 import * as grpc from '@grpc/grpc-js';
 import * as loader from '@grpc/proto-loader';
 import { GenericContainer, Wait } from 'testcontainers';
@@ -16,65 +16,8 @@ import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.se
 import { MongoPrincipalService } from '../../src/mongodb/mongodb-principal.service';
 import { MongoSecurityState } from '../../src/mongodb/mongodb-security-state';
 import { MongoUsersService } from '../../src/mongodb/mongodb-users.service';
-
-type Request = Record<string, unknown>;
-type StreamsClient = grpc.Client & {
-  append(
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (error: grpc.ServiceError | null, response: unknown) => void,
-  ): grpc.ClientWritableStream<Request>;
-  delete(
-    request: Request,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (error: grpc.ServiceError | null) => void,
-  ): grpc.ClientUnaryCall;
-  tombstone(
-    request: Request,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (error: grpc.ServiceError | null) => void,
-  ): grpc.ClientUnaryCall;
-  batchAppend(
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-  ): grpc.ClientDuplexStream<Request, unknown>;
-};
-type StreamsPackage = {
-  event_store: {
-    client: {
-      streams: {
-        Streams: new (
-          address: string,
-          credentials: grpc.ChannelCredentials,
-        ) => StreamsClient;
-      };
-    };
-  };
-};
-
-void test('rejects unsafe experimental configuration before connecting', async () => {
-  const old = { ...process.env };
-
-  try {
-    Object.assign(process.env, {
-      NODE_ENV: 'test',
-      MONGODB_TEST_WRITE_AUTH: 'true',
-      MONGODB_TEST_WRITE_FENCE: 'false',
-      EXPERIMENTAL_WRITE_AUTH: 'true',
-    });
-    const backend = new MongoEventStoreService();
-
-    await assert.rejects(
-      backend.onModuleInit(),
-      /Unsafe MongoDB test write authorization configuration/,
-    );
-    await backend.onModuleDestroy();
-  } finally {
-    process.env = old;
-  }
-});
+import { StreamsClient, StreamsPackage } from './mongodb-write-auth-types';
+import { getFreePort } from '../util/get-free-port';
 
 void test(
   'experimental Mongo append authorizes real gRPC writes and metadata',
@@ -108,19 +51,7 @@ void test(
         NODE_ENV: 'test',
         MONGODB_TEST_WRITE_FENCE: 'true',
       });
-      const port = await new Promise<number>((resolve, reject) => {
-        const s = net.createServer();
-
-        s.on('error', reject);
-        s.listen(0, '127.0.0.1', () => {
-          const address = s.address();
-
-          assert.ok(address && typeof address !== 'string');
-          const p = address.port;
-
-          s.close(() => resolve(p));
-        });
-      });
+      const port = await getFreePort();
 
       app = await NestFactory.createMicroservice(AppModule, {
         logger: false,

@@ -3,6 +3,7 @@ import { ClientSession, Db, MongoClient } from 'mongodb';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { AppendReq, AppendResp } from '../../src/interfaces/streams';
 import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
+import { appendInTransaction } from '../../src/mongodb/mongodb-append-transaction';
 import { MongoInfrastructureService } from '../../src/mongodb/mongodb-infrastructure.service';
 import { GroupQueue } from '../../src/mongodb/group-commit';
 import { runMongoGroup } from '../../src/mongodb/group-runner';
@@ -83,7 +84,7 @@ describe('isolated group runner using the adapter append helper', () => {
     }
   });
   const apply = (value: Request, session: ClientSession) =>
-    adapter['appendInTransaction'](
+    appendInTransaction(
       session,
       db,
       value.options,

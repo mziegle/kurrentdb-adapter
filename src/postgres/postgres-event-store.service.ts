@@ -40,20 +40,26 @@ import {
 import { PostgresInfrastructureService } from './postgres-infrastructure.service';
 import { PostgresProtocolService } from './postgres-protocol.service';
 import { PostgresSubscriptionService } from './postgres-subscription.service';
-import { ActiveScavenge, StreamRetentionPolicy } from './postgres.types';
+import { ActiveScavenge } from './postgres.types';
 import {
   buildScavengeEligibilityClause,
   getReadableCurrentRevision,
   isMetastream,
   parseMetadataPolicyUpdate,
 } from './postgres-retention';
-import { decodeStreamName, getEventId, toNumber } from './postgres-value';
+import { decodeStreamName, toNumber } from './postgres-value';
 
 import {
   getStreamRetentionPolicy,
   isStreamTombstoned,
 } from './postgres-stream-state';
 import { PostgresEventStoreReader } from './postgres-event-store-reader';
+import { insertAppendEvents } from './postgres-event-store-append-events';
+import {
+  upsertStreamCurrentRevision,
+  upsertStreamRetentionPolicy,
+  markStreamDeleted,
+} from './postgres-event-store-retention-writes';
 
 @Injectable()
 export class PostgresEventStoreService
@@ -234,7 +240,7 @@ export class PostgresEventStoreService
       }
 
       if (proposedMessages.length > 0 && !isMetastream(streamName)) {
-        await this.upsertStreamCurrentRevision(
+        await upsertStreamCurrentRevision(
           client,
           streamName,
           targetGeneration,
@@ -243,7 +249,7 @@ export class PostgresEventStoreService
       }
 
       if (metadataPolicyUpdate) {
-        await this.upsertStreamRetentionPolicy(
+        await upsertStreamRetentionPolicy(
           client,
           metadataPolicyUpdate.streamName,
           metadataPolicyUpdate.policy,
@@ -290,64 +296,20 @@ export class PostgresEventStoreService
     }
   }
 
-  private async insertAppendEvents(
+  private insertAppendEvents(
     client: PoolClient,
     streamName: string,
     targetGeneration: number,
     nextRevision: number,
     proposedMessages: AppendReq_ProposedMessage[],
   ): Promise<{ nextRevision: number; lastPosition: number }> {
-    if (!Number.isSafeInteger(nextRevision + proposedMessages.length)) {
-      throw new GrpcStatusError(
-        'Stream revision exceeds the safe integer range',
-        status.OUT_OF_RANGE,
-      );
-    }
-
-    const insertValues: Array<string | number | Buffer> = [];
-    const rowPlaceholders: string[] = [];
-
-    for (const proposedMessage of proposedMessages) {
-      nextRevision += 1;
-
-      const parameterOffset = insertValues.length;
-
-      rowPlaceholders.push(
-        `($${parameterOffset + 1}, $${parameterOffset + 2}, $${parameterOffset + 3}, $${parameterOffset + 4}::uuid, $${parameterOffset + 5}::jsonb, $${parameterOffset + 6}, $${parameterOffset + 7})`,
-      );
-      insertValues.push(
-        streamName,
-        targetGeneration,
-        nextRevision,
-        getEventId(proposedMessage.id),
-        JSON.stringify(proposedMessage.metadata ?? {}),
-        Buffer.from(proposedMessage.customMetadata ?? new Uint8Array()),
-        Buffer.from(proposedMessage.data ?? new Uint8Array()),
-      );
-    }
-
-    const result = await client.query<{ global_position: string | number }>(
-      `
-        INSERT INTO stream_events (
-          stream_name,
-          stream_generation,
-          stream_revision,
-          event_id,
-          metadata,
-          custom_metadata,
-          data
-        )
-        VALUES ${rowPlaceholders.join(', ')}
-        RETURNING global_position
-      `,
-      insertValues,
+    return insertAppendEvents(
+      client,
+      streamName,
+      targetGeneration,
+      nextRevision,
+      proposedMessages,
     );
-
-    const lastPosition = toNumber(
-      result.rows[result.rows.length - 1].global_position,
-    );
-
-    return { nextRevision, lastPosition };
   }
 
   async batchAppend(
@@ -508,7 +470,7 @@ export class PostgresEventStoreService
 
       const lastPosition = toNumber(lastEvent.rows[0].global_position);
 
-      await this.markStreamDeleted(
+      await markStreamDeleted(
         client,
         streamName,
         streamState.currentGeneration,
@@ -649,7 +611,7 @@ export class PostgresEventStoreService
         [streamName, lastPosition],
       );
 
-      await this.markStreamDeleted(
+      await markStreamDeleted(
         client,
         streamName,
         streamState.currentGeneration,
@@ -680,7 +642,6 @@ export class PostgresEventStoreService
 
   startScavenge(request: StartScavengeReq): ScavengeResp {
     void request;
-
     const scavengeId = randomUUID();
     const activeScavenge: ActiveScavenge = {
       cancelled: false,
@@ -810,86 +771,6 @@ export class PostgresEventStoreService
     );
 
     return result.rows.length;
-  }
-
-  private async upsertStreamCurrentRevision(
-    client: PoolClient,
-    streamName: string,
-    currentGeneration: number,
-    currentRevision: number,
-  ): Promise<void> {
-    await client.query(
-      `
-        INSERT INTO stream_retention_policies (
-          stream_name,
-          current_generation,
-          current_revision,
-          deleted_at
-        )
-        VALUES ($1, $2, $3, NULL)
-        ON CONFLICT (stream_name)
-        DO UPDATE SET
-          current_generation = EXCLUDED.current_generation,
-          current_revision = EXCLUDED.current_revision,
-          deleted_at = NULL
-      `,
-      [streamName, currentGeneration, currentRevision],
-    );
-  }
-
-  private async upsertStreamRetentionPolicy(
-    client: PoolClient,
-    streamName: string,
-    policy: Omit<
-      StreamRetentionPolicy,
-      'currentGeneration' | 'currentRevision' | 'deletedAt'
-    >,
-  ): Promise<void> {
-    await client.query(
-      `
-        INSERT INTO stream_retention_policies (
-          stream_name,
-          current_generation,
-          current_revision,
-          deleted_at,
-          max_age,
-          max_count,
-          truncate_before
-        )
-        VALUES ($1, 0, NULL, NULL, $2, $3, $4)
-        ON CONFLICT (stream_name)
-        DO UPDATE SET
-          max_age = EXCLUDED.max_age,
-          max_count = EXCLUDED.max_count,
-          truncate_before = EXCLUDED.truncate_before
-      `,
-      [streamName, policy.maxAge, policy.maxCount, policy.truncateBefore],
-    );
-  }
-
-  private async markStreamDeleted(
-    client: PoolClient,
-    streamName: string,
-    currentGeneration: number,
-    currentRevision: number | null,
-  ): Promise<void> {
-    await client.query(
-      `
-        INSERT INTO stream_retention_policies (
-          stream_name,
-          current_generation,
-          current_revision,
-          deleted_at
-        )
-        VALUES ($1, $2, $3, NOW())
-        ON CONFLICT (stream_name)
-        DO UPDATE SET
-          current_generation = EXCLUDED.current_generation,
-          current_revision = EXCLUDED.current_revision,
-          deleted_at = EXCLUDED.deleted_at
-      `,
-      [streamName, currentGeneration, currentRevision],
-    );
   }
 
   private getExpectedVersionMismatch(
