@@ -25,6 +25,7 @@ import { AppModule } from '../../src/app.module';
 import { EVENT_STORE_BACKEND } from '../../src/event-store/event-store-backend';
 import { MongoEventStoreService } from '../../src/mongodb/mongodb-event-store.service';
 import { getFreePort } from '../util/get-free-port';
+import { reconcileElectionAppend } from './election-append-reconciliation';
 import { startMongoElectionFixture } from './mongodb-election-fixture';
 
 const writeDeadline = 90_000;
@@ -540,10 +541,46 @@ describe('MongoDB standard write path across replica-set elections', () => {
 
       await replicaSet.pause(oldPrimary);
       primaryPaused = true;
-      const duringElection = append(2);
+      // Attach both handlers immediately: election may outlast the append.
+      const outcome = append(2).then(
+        () => ({ acknowledged: true as const }),
+        (error: unknown) => ({ acknowledged: false as const, error }),
+      );
 
-      // Observe election and the write together so neither rejection is orphaned.
-      await Promise.all([replicaSet.primary(oldPrimary), duringElection]);
+      await reconcileElectionAppend({
+        outcome: within(
+          outcome,
+          'election append outcome',
+          writeDeadline + 5_000,
+        ),
+        waitForPrimary: () => replicaSet.primary(oldPrimary),
+        read: async () => {
+          const observed: { id: string; revision: bigint }[] = [];
+
+          for await (const { event } of client.readStream(stream, {
+            deadline: 20_000,
+          })) {
+            if (!event) {
+              throw new Error('Missing stream event during reconciliation');
+            }
+
+            observed.push({ id: event.id, revision: BigInt(event.revision) });
+          }
+
+          return observed;
+        },
+        retry: () =>
+          within(
+            append(2),
+            'reconciled election append',
+            writeDeadline + 5_000,
+          ),
+        expectedPrefix: events.slice(0, 2).map(({ id }, revision) => ({
+          id,
+          revision: BigInt(revision),
+        })),
+        target: { id: events[2].id, revision: 2n },
+      });
     } finally {
       try {
         await initial.unsubscribe();
