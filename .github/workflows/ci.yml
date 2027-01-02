@@ -15,6 +15,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Check out repository
@@ -36,13 +39,15 @@ jobs:
         run: npm run lint:file-size && npm run lint && npm run lint:security
 
       - name: Security surface contract guard
-        run: node --test -r ts-node/register test/security-surface-contract.node-test.ts test/security-surface-valid-requests.node-test.ts
+        run: |
+          node --test scripts/check-test-matrix.test.cjs
+          node --test -r ts-node/register test/security-surface-contract.node-test.ts test/security-surface-valid-requests.node-test.ts | tee "$RUNNER_TEMP/security.log"
 
       - name: Build
         run: npx --no-install nest build
 
       - name: Run unit tests
-        run: npm run unittest
+        run: npm run unittest -- --json --outputFile="$RUNNER_TEMP/unit.json" | tee "$RUNNER_TEMP/unit.log"
 
       - name: Pull end-to-end test images
         run: |
@@ -62,7 +67,11 @@ jobs:
       - name: Run system tests
         env:
           CI: true
-        run: npm test
+          FACTENA_JEST_REPORT_DIR: ${{ runner.temp }}
+        run: npm test | tee "$RUNNER_TEMP/posttest.log"
+
+      - name: Verify the executed test matrix
+        run: node scripts/check-test-matrix.cjs "$RUNNER_TEMP"
 
   lab:
     runs-on: ubuntu-latest

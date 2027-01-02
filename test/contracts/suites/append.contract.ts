@@ -5,6 +5,7 @@ import {
   NO_STREAM,
   STREAM_EXISTS,
   StreamNotFoundError,
+  WrongExpectedVersionError,
 } from '@kurrent/kurrentdb-client';
 import { StreamsContractContext } from '../contract-test-context';
 
@@ -393,6 +394,66 @@ export function registerAppendContractSuite(
           data: { step: 1 },
         },
       ]);
+    });
+
+    it('acknowledges the original NO_STREAM event by ID without replacing its content', async () => {
+      const client = context.backend().getClient();
+      const stream = context.createStreamName('retry-initial');
+      const original = jsonEvent({ type: 'original', data: { n: 1 } });
+      const first = await client.appendToStream(stream, original, {
+        streamState: NO_STREAM,
+      });
+      const retry = await client.appendToStream(
+        stream,
+        jsonEvent({
+          id: original.id,
+          type: 'changed',
+          data: { n: 2 },
+          metadata: { retry: true },
+        }),
+        { streamState: NO_STREAM },
+      );
+
+      expect(retry.nextExpectedRevision).toBe(0n);
+      expect(retry.position).toEqual(first.position);
+      expect(await context.readStreamEvents(stream)).toEqual([
+        { type: 'original', data: { n: 1 } },
+      ]);
+    });
+
+    it('matches ordered IDs at the expected revision and returns the original batch position', async () => {
+      const client = context.backend().getClient();
+      const stream = context.createStreamName('retry-range');
+      const [seed, a, b, c, d] = ['seed', 'a', 'b', 'c', 'd'].map((type) =>
+        jsonEvent({ type, data: { type } }),
+      );
+
+      await client.appendToStream(stream, seed);
+      const first = await client.appendToStream(stream, [a, b], {
+        streamState: 0n,
+      });
+
+      await client.appendToStream(stream, c, { streamState: 2n });
+      const retry = await client.appendToStream(stream, [a, b], {
+        streamState: 0n,
+      });
+
+      expect(retry.nextExpectedRevision).toBe(2n);
+      expect(retry.position).toEqual(first.position);
+
+      for (const batch of [
+        [b, a],
+        [a, d],
+        [a, b, c, d],
+      ]) {
+        await expect(
+          client.appendToStream(stream, batch, { streamState: 0n }),
+        ).rejects.toBeInstanceOf(WrongExpectedVersionError);
+      }
+
+      expect(await context.readStreamEvents(stream)).toEqual(
+        ['seed', 'a', 'b', 'c'].map((type) => ({ type, data: { type } })),
+      );
     });
   });
 }

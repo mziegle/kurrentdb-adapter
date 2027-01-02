@@ -167,6 +167,7 @@ export const httpPolicy = Object.freeze({
   'GET /stats': 'deny',
   'GET /metrics': 'deny',
   'GET /ping': 'deny',
+  'GET /subscriptions': 'deny',
 } as const);
 
 export function intendedHttp(

@@ -617,7 +617,7 @@ it.each([
   ['PROXY_PREFACE_TIMEOUT_MS', '-1'],
   ['PROXY_PREFACE_TIMEOUT_MS', '2147483648'],
   ['PROXY_PREFACE_TIMEOUT_MS', ''],
-])('rejects invalid %s configuration', async (key, value) => {
+])('rejects invalid %s configuration (case %#)', async (key, value) => {
   process.env[key] = value;
 
   try {

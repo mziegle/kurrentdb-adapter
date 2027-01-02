@@ -1,5 +1,6 @@
 import {
   FORWARDS,
+  NO_STREAM,
   START,
   StreamDeletedError,
   StreamNotFoundError,
@@ -76,6 +77,14 @@ export function registerScavengeContractSuite(
         { type: 'booking-confirmed', data: { step: 2 } },
         { type: 'booking-completed', data: { step: 3 } },
       ]);
+
+      if (backend.supportsRestart) {
+        await backend.restart();
+        expect(await readAllEventsForStream(backend, streamName)).toEqual([
+          { type: 'booking-confirmed', data: { step: 2 } },
+          { type: 'booking-completed', data: { step: 3 } },
+        ]);
+      }
 
       const appendResult = await backend.getClient().appendToStream(
         streamName,
@@ -178,6 +187,55 @@ export function registerScavengeContractSuite(
       });
     });
 
+    it('scavenges hidden history but preserves the last event and stream revision', async () => {
+      const stream = `${backendName.toLowerCase()}-past-end-${Date.now()}`;
+      const client = backend.getClient();
+
+      await client.appendToStream(stream, [
+        jsonEvent({ type: 'old', data: {} }),
+        jsonEvent({ type: 'last', data: {} }),
+      ]);
+      await client.setStreamMetadata(stream, { truncateBefore: 5 });
+      expect(await historyTypes(backend, stream)).toEqual(['old', 'last']);
+      expect((await backend.startScavenge()).scavengeId).toBeTruthy();
+      await waitFor(async () => {
+        expect(await historyTypes(backend, stream)).toEqual(['last']);
+      });
+      const result = await client.appendToStream(
+        stream,
+        jsonEvent({ type: 'next', data: {} }),
+        { streamState: 1n },
+      );
+
+      expect(result.nextExpectedRevision).toBe(2n);
+    });
+
+    it('scavenges soft-deleted history after recreation but retains the new event', async () => {
+      const stream = `${backendName.toLowerCase()}-recreate-${Date.now()}`;
+      const client = backend.getClient();
+
+      await client.appendToStream(stream, [
+        jsonEvent({ type: 'old-one', data: {} }),
+        jsonEvent({ type: 'old-two', data: {} }),
+      ]);
+      await client.deleteStream(stream);
+      await client.appendToStream(
+        stream,
+        jsonEvent({ type: 'new', data: {} }),
+        { streamState: NO_STREAM },
+      );
+      await backend.awaitRecreation?.(stream);
+      expect(await historyTypes(backend, stream)).toEqual([
+        'old-one',
+        'old-two',
+        'new',
+      ]);
+      await backend.startScavenge();
+      await waitFor(async () => {
+        expect(await historyTypes(backend, stream)).toEqual(['new']);
+      });
+    });
+
     it('keeps the last truncated event in storage even after scavenging', async () => {
       const streamName = `${backendName.toLowerCase()}-truncate-last-${Date.now()}`;
 
@@ -209,6 +267,20 @@ export function registerScavengeContractSuite(
       await expect(readStreamEvents(backend, streamName)).resolves.toEqual([]);
     });
   });
+}
+
+async function historyTypes(backend: ScavengeCapableBackend, stream: string) {
+  const types: string[] = [];
+
+  for await (const { event } of backend
+    .getClient()
+    .readAll({ fromPosition: START })) {
+    if (event?.streamId === stream) {
+      types.push(event.type);
+    }
+  }
+
+  return types;
 }
 
 async function readAllEventsForStream(
@@ -286,6 +358,8 @@ async function waitFor(
 
     await delay(intervalMs);
   }
+
+  await assertion();
 }
 
 async function delay(ms: number): Promise<void> {

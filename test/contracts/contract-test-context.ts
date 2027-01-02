@@ -15,9 +15,11 @@ type ReadAllPosition = {
 export type StreamsContractBackend = {
   getClient(): KurrentDBClient;
   getGrpcAddress(): string;
+  getStatsService?(): import('../../src/operations/adapter-stats.service').AdapterStatsService;
   restart(): Promise<void>;
   dispose(): Promise<void>;
   supportsRestart: boolean;
+  awaitRecreation?(stream: string): Promise<void>;
 };
 
 export type ScavengeCapableBackend = StreamsContractBackend & {

@@ -18,79 +18,49 @@ describe('server feature advertisement', () => {
     }
   });
 
-  it('does not advertise MongoDB statistics or stub persistent subscriptions', () => {
-    process.env.EVENT_STORE_BACKEND = 'mongodb';
-    const response = new ServerFeaturesController().getSupportedMethods({});
+  it.each(['postgres', 'mongodb'])(
+    'lists only implemented %s methods',
+    (backend) => {
+      process.env.EVENT_STORE_BACKEND = backend;
+      delete process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE;
+      const response = new ServerFeaturesController().getSupportedMethods({});
+      const methods = response.methods
+        .map((m) => `${m.serviceName.split('.').pop()}/${m.methodName}`)
+        .sort();
 
-    expect(
-      response.methods.filter(
-        (method) =>
-          method.serviceName ===
-            'event_store.client.persistent_subscriptions.persistentsubscriptions' ||
-          (method.serviceName === 'event_store.client.monitoring.monitoring' &&
-            method.methodName === 'stats'),
-      ),
-    ).toEqual([]);
-    expect(response.methods).toContainEqual({
-      serviceName: 'event_store.client.streams.streams',
-      methodName: 'batchappend',
-      features: ['deadline_duration'],
-    });
-  });
+      expect(methods).toEqual(
+        [
+          'streams/append',
+          'streams/batchappend',
+          'streams/delete',
+          'streams/read',
+          'streams/tombstone',
+          'serverfeatures/getsupportedmethods',
+          'gossip/read',
+          'monitoring/stats',
+          ...(backend === 'postgres'
+            ? ['operations/startscavenge', 'operations/stopscavenge']
+            : []),
+        ].sort(),
+      );
+      expect(
+        response.methods.find((m) => m.methodName === 'batchappend')?.features,
+      ).toEqual(['deadline_duration']);
+      expect(response.eventStoreServerVersion).toBe('24.0.0');
+    },
+  );
 
-  it('does not advertise MongoDB user and no-op administration methods', () => {
-    process.env.EVENT_STORE_BACKEND = 'mongodb';
-    const response = new ServerFeaturesController().getSupportedMethods({});
-
-    expect(
-      response.methods.filter(
-        (method) =>
-          method.serviceName === 'event_store.client.users.users' ||
-          (method.serviceName === 'event_store.client.operations.operations' &&
-            [
-              'mergeindexes',
-              'restartpersistentsubscriptions',
-              'resignnode',
-              'setnodepriority',
-              'shutdown',
-            ].includes(method.methodName)),
-      ),
-    ).toEqual([]);
-    expect(
-      response.methods.filter(
-        (method) =>
-          method.serviceName === 'event_store.client.operations.operations',
-      ),
-    ).toEqual([]);
-  });
-
-  it('advertises MongoDB scavenge only when explicitly enabled', () => {
+  it('includes both scavenge methods with explicit MongoDB opt-in', () => {
     process.env.EVENT_STORE_BACKEND = 'mongodb';
     process.env.MONGODB_UNSAFE_ENABLE_SCAVENGE = 'true';
-    const response = new ServerFeaturesController().getSupportedMethods({});
-
-    expect(response.methods).toContainEqual({
-      serviceName: 'event_store.client.operations.operations',
-      methodName: 'startscavenge',
-      features: [],
-    });
-  });
-
-  it('preserves PostgreSQL advertisements', () => {
-    process.env.EVENT_STORE_BACKEND = 'postgres';
-    const response = new ServerFeaturesController().getSupportedMethods({});
-
-    expect(response.methods).toContainEqual({
-      serviceName: 'event_store.client.monitoring.monitoring',
-      methodName: 'stats',
-      features: [],
-    });
-    expect(response.methods).toContainEqual({
-      serviceName:
-        'event_store.client.persistent_subscriptions.persistentsubscriptions',
-      methodName: 'create',
-      features: ['stream', 'all'],
-    });
-    expect(response.eventStoreServerVersion).toBe('24.0.0');
+    expect(
+      new ServerFeaturesController()
+        .getSupportedMethods({})
+        .methods.filter(
+          (m) => m.serviceName === 'event_store.client.operations.operations',
+        )
+        .map((m) => m.methodName)
+        .sort(),
+    ).toEqual(['startscavenge', 'stopscavenge']);
   });
 });

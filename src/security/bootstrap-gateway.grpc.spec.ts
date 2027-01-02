@@ -20,12 +20,12 @@ import { AppModule } from '../app.module';
 import { internalGrpcChannelOptions } from '../security-bootstrap';
 
 type Operations = Client & {
-  shutdown(
+  [key in 'shutdown' | 'startScavenge']: (
     request: object,
     metadata: Metadata,
     options: object,
     callback: (error: ServiceError | null) => void,
-  ): void;
+  ) => void;
 };
 
 describe('disposable experimental AppModule internal gRPC boundary', () => {
@@ -64,7 +64,10 @@ describe('disposable experimental AppModule internal gRPC boundary', () => {
       };
     };
 
-    async function callShutdown(secured: boolean): Promise<number> {
+    async function callOperation(
+      secured: boolean,
+      method: 'shutdown' | 'startScavenge',
+    ): Promise<number> {
       const port = await getFreePort();
       const module = await Test.createTestingModule({
         imports: [AppModule],
@@ -89,7 +92,7 @@ describe('disposable experimental AppModule internal gRPC boundary', () => {
         await app.listen();
 
         return await new Promise<number>((resolve) =>
-          client.shutdown(
+          client[method](
             {},
             new Metadata(),
             { deadline: Date.now() + 5000 },
@@ -102,7 +105,13 @@ describe('disposable experimental AppModule internal gRPC boundary', () => {
       }
     }
 
-    expect(await callShutdown(false)).toBe(status.OK);
-    expect(await callShutdown(true)).toBe(status.PERMISSION_DENIED);
+    expect(await callOperation(false, 'startScavenge')).toBe(status.OK);
+    expect(await callOperation(true, 'startScavenge')).toBe(
+      status.PERMISSION_DENIED,
+    );
+    expect(await callOperation(false, 'shutdown')).toBe(status.UNIMPLEMENTED);
+    expect(await callOperation(true, 'shutdown')).toBe(
+      status.PERMISSION_DENIED,
+    );
   }, 60000);
 });

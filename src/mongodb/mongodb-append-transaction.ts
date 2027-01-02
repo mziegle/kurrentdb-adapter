@@ -1,15 +1,12 @@
-import { Binary, ClientSession, Db, Document } from 'mongodb';
+import { ClientSession, Db, Document } from 'mongodb';
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import { AppendReq, AppendResp } from '../interfaces/streams';
 import { StreamDeletedServiceError } from '../event-store/event-store.errors';
 import { getEventId } from '../postgres/postgres-value';
 import { parseMetadataPolicyUpdate } from '../postgres/postgres-retention';
-import {
-  canRecognizeInitialAppend,
-  getAppendMismatch,
-} from './mongodb-append-expectation';
-import { safeInteger, toBuffer, toNumber } from './mongodb-values';
+import { replayBoundary } from '../event-store/append-replay';
+import { getAppendMismatch } from './mongodb-append-expectation';
+import { safeInteger, toNumber } from './mongodb-values';
 
 const RETRY_INDEX = { streamName: 1, generation: 1, revision: 1 } as const;
 
@@ -54,36 +51,17 @@ export async function appendInTransaction(
   const expected =
     options.revision === undefined ? undefined : toNumber(options.revision);
 
-  if (canRecognizeInitialAppend(options, state, current, events.length)) {
-    const replay = await recognizeInitialAppend(
-      session,
-      db,
-      streamName,
-      events,
-    );
-
-    if (replay) {
-      return replay;
-    }
-  }
-
   const mismatch = getAppendMismatch(options, current, expected);
 
   if (mismatch) {
-    if (
-      canRecognizeNumericAppend(
-        streamName,
-        current,
-        expected,
-        events.length,
-        state,
-      )
-    ) {
-      const replay = await recognizeNumericAppend(
+    const boundary = replayBoundary(options, current, expected, events.length);
+
+    if (boundary !== undefined && canRecognizeRange(streamName, state)) {
+      const replay = await recognizeReplay(
         session,
         db,
         streamName,
-        expected,
+        boundary,
         events,
       );
 
@@ -199,23 +177,12 @@ async function writeAuthorizationFences(
     );
 }
 
-function canRecognizeNumericAppend(
+function canRecognizeRange(
   streamName: string,
-  current: number | null,
-  expected: number | undefined,
-  length: number,
   state: Document | null,
-): expected is number {
+): boolean {
   return (
     !streamName.startsWith('$') &&
-    current !== null &&
-    expected !== undefined &&
-    expected >= 0 &&
-    expected < current &&
-    length > 0 &&
-    Number.isSafeInteger(expected + length) &&
-    expected + length <= current &&
-    Number.isSafeInteger(current + 1) &&
     state?.retryProvenance === 1 &&
     (state?.visibleFrom ?? 0) === 0 &&
     !state?.deleted &&
@@ -223,7 +190,7 @@ function canRecognizeNumericAppend(
   );
 }
 
-async function recognizeNumericAppend(
+async function recognizeReplay(
   session: ClientSession,
   db: Db,
   streamName: string,
@@ -292,45 +259,4 @@ async function recognizeNumericAppend(
       },
     },
   };
-}
-
-async function recognizeInitialAppend(
-  session: ClientSession,
-  db: Db,
-  streamName: string,
-  events: NonNullable<AppendReq['proposedMessage']>[],
-): Promise<AppendResp | undefined> {
-  const stored = await db
-    .collection('stream_events')
-    .find({ streamName, generation: 0 }, { session })
-    .sort({ revision: 1 })
-    .toArray();
-
-  if (
-    stored.length === events.length &&
-    stored.every(
-      (row, index) =>
-        safeInteger(row.revision) === index &&
-        row.eventId === getEventId(events[index].id) &&
-        isDeepStrictEqual(row.metadata, events[index].metadata ?? {}) &&
-        toBuffer(row.data as Binary | Buffer).equals(
-          Buffer.from(events[index].data ?? []),
-        ) &&
-        toBuffer(row.customMetadata as Binary | Buffer).equals(
-          Buffer.from(events[index].customMetadata ?? []),
-        ),
-    )
-  ) {
-    const position = safeInteger(stored[stored.length - 1].position);
-
-    return {
-      success: {
-        currentRevision: 0,
-        position: {
-          commitPosition: position,
-          preparePosition: position,
-        },
-      },
-    };
-  }
 }

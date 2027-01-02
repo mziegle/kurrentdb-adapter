@@ -302,6 +302,29 @@ export function tryHandleMetricsRequest(
   return true;
 }
 
+// The SDK falls back to HTTP when discovery omits PersistentSubscriptions.List.
+export function tryRejectSubscriptionList(
+  clientSocket: Socket,
+  chunk: Buffer,
+): boolean {
+  const requestLine = chunk.toString('utf8').split('\r\n', 1)[0];
+
+  if (!requestLine.startsWith('GET /subscriptions HTTP/1.1')) {
+    return false;
+  }
+
+  writeHttpResponse(
+    clientSocket,
+    'GET /subscriptions',
+    501,
+    'Not Implemented',
+    'text/plain',
+    'Persistent subscriptions are not supported',
+  );
+
+  return true;
+}
+
 export function tryHandlePingRequest(
   clientSocket: Socket,
   chunk: Buffer,

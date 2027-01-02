@@ -4,6 +4,7 @@ import { Transport } from '@nestjs/microservices';
 import { KurrentDBClient } from '@kurrent/kurrentdb-client';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { join } from 'node:path';
+import { AdapterStatsService } from '../../src/operations/adapter-stats.service';
 import { AppModule } from '../../src/app.module';
 import { getFreePort } from '../util/get-free-port';
 import { wrapClientTimeouts } from '../util/wrap-client-timeouts';
@@ -62,12 +63,18 @@ export async function setupMongoDBBackend(
         transport: Transport.GRPC,
         options: {
           package: [
+            'event_store.client.gossip',
+            'event_store.client.monitoring',
+            'event_store.client.users',
             'event_store.client.operations',
             'event_store.client.persistent_subscriptions',
             'event_store.client.streams',
             'event_store.client.server_features',
           ],
           protoPath: [
+            join(__dirname, '../../proto/Grpc/gossip.proto'),
+            join(__dirname, '../../proto/Grpc/monitoring.proto'),
+            join(__dirname, '../../proto/Grpc/users.proto'),
             join(__dirname, '../../proto/Grpc/operations.proto'),
             join(__dirname, '../../proto/Grpc/persistent.proto'),
             join(__dirname, '../../proto/Grpc/streams.proto'),
@@ -147,6 +154,7 @@ export async function setupMongoDBBackend(
 
   return {
     getClient: () => client!,
+    getStatsService: () => app!.get(AdapterStatsService),
     getGrpcAddress: () => `127.0.0.1:${grpcPort}`,
     supportsRestart: true,
     restart: async () => {

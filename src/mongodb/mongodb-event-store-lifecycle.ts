@@ -29,6 +29,12 @@ export class MongoDrainUnconfirmedError extends Error {
   }
 }
 
+export type ScavengeState = {
+  cancelled: boolean;
+  controller: AbortController;
+  task?: Promise<void>;
+};
+
 export abstract class MongoEventStoreLifecycle {
   protected readonly infrastructure: MongoInfrastructureService;
   protected readonly groupDispatcher?: CooperativeDispatcher<
@@ -51,10 +57,7 @@ export abstract class MongoEventStoreLifecycle {
 
   protected readonly liveScavengeTransactions = new Set<Promise<unknown>>();
   protected unconfirmedScavengeCleanup = false;
-  protected readonly scavenges = new Map<
-    string,
-    { cancelled: boolean; controller: AbortController; task?: Promise<void> }
-  >();
+  protected readonly scavenges = new Map<string, ScavengeState>();
 
   constructor(infrastructure?: MongoInfrastructureService) {
     if (

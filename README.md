@@ -13,6 +13,8 @@ Its current interface implements a compatible subset of the KurrentDB/EventStore
 
 After installing the dependencies, run `npm run --silent factena -- --help` from the repository root. See the [Factena CLI guide](cli/README.md#install) for installation and configuration.
 
+See the [backend readiness assessment](doc/backend-readiness.md) for verified behavior, known gaps and proposed release criteria.
+
 Read the [arc42 architecture overview](doc/architecture.md) for the request flow, MongoDB global ordering, and design trade-offs.
 
 Development and contributor information lives in [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -193,4 +195,4 @@ The adapter exposes the `Streams` service with support for:
 - `Tombstone(TombstoneReq) returns (TombstoneResp)`
 - `BatchAppend(stream BatchAppendReq) returns (stream BatchAppendResp)`
 
-It also exposes a partial `Operations` service for scavenging endpoints.
+Use `ServerFeatures.GetSupportedMethods` to discover available RPCs. The `Operations` service supports scavenging on PostgreSQL and only with explicit opt-in on MongoDB. Persistent subscription groups and cluster administration are not supported. Direct calls to unimplemented RPCs return `UNIMPLEMENTED`.

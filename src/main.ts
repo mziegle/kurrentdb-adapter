@@ -20,6 +20,7 @@ import {
   tryHandleStatsRequest,
   tryHandleMetricsRequest,
   tryHandlePingRequest,
+  tryRejectSubscriptionList,
 } from './probe-http-handlers';
 export { logIncomingProbe } from './probe-http-handlers';
 import { AdapterStatsService } from './operations/adapter-stats.service';
@@ -439,6 +440,7 @@ export async function startProbeProxy(
         tryHandleGossipRequest(clientSocket, chunk) ||
         tryHandleStatsRequest(clientSocket, chunk, stats) ||
         tryHandleMetricsRequest(clientSocket, chunk, stats) ||
+        tryRejectSubscriptionList(clientSocket, chunk) ||
         tryHandlePingRequest(clientSocket, chunk)
       ) {
         return;

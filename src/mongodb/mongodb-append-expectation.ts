@@ -1,4 +1,3 @@
-import type { Document } from 'mongodb';
 import type { AppendReq, AppendResp } from '../interfaces/streams';
 
 export function matchesExpectedStreamState(
@@ -40,20 +39,4 @@ export function getAppendMismatch(
       expectedStreamExists: options.streamExists,
     },
   };
-}
-
-export function canRecognizeInitialAppend(
-  options: NonNullable<AppendReq['options']>,
-  state: Document | null,
-  current: number | null,
-  eventCount: number,
-): boolean {
-  // Only a single initial event proves the original request boundary.
-  return (
-    options.noStream !== undefined &&
-    current === 0 &&
-    !state?.deleted &&
-    (state?.visibleFrom ?? 0) === 0 &&
-    eventCount === 1
-  );
 }

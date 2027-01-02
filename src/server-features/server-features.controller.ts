@@ -10,8 +10,6 @@ import { extractGrpcMetadata, logHotPath } from '../shared/debug-log';
 const GOSSIP_SERVICE_NAME = 'event_store.client.gossip.gossip';
 const MONITORING_SERVICE_NAME = 'event_store.client.monitoring.monitoring';
 const OPERATIONS_SERVICE_NAME = 'event_store.client.operations.operations';
-const PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME =
-  'event_store.client.persistent_subscriptions.persistentsubscriptions';
 const SERVER_FEATURES_SERVICE_NAME =
   'event_store.client.server_features.serverfeatures';
 const STREAMS_SERVICE_NAME = 'event_store.client.streams.streams';
@@ -37,56 +35,18 @@ export class ServerFeaturesController {
           'events',
         ]),
         this.createSupportedMethod('tombstone', STREAMS_SERVICE_NAME),
-        this.createSupportedMethod(
-          'create',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'delete',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'getinfo',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'list',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'read',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'replayparked',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'restartsubsystem',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod(
-          'update',
-          PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME,
-          ['stream', 'all'],
-        ),
-        this.createSupportedMethod('mergeindexes', OPERATIONS_SERVICE_NAME),
-        this.createSupportedMethod(
-          'restartpersistentsubscriptions',
-          OPERATIONS_SERVICE_NAME,
-        ),
-        this.createSupportedMethod('resignnode', OPERATIONS_SERVICE_NAME),
-        this.createSupportedMethod('setnodepriority', OPERATIONS_SERVICE_NAME),
-        this.createSupportedMethod('shutdown', OPERATIONS_SERVICE_NAME),
-        this.createSupportedMethod('startscavenge', OPERATIONS_SERVICE_NAME),
-        this.createSupportedMethod('stopscavenge', OPERATIONS_SERVICE_NAME),
+        ...(!this.mongoBackend || this.mongoScavengeEnabled
+          ? [
+              this.createSupportedMethod(
+                'startscavenge',
+                OPERATIONS_SERVICE_NAME,
+              ),
+              this.createSupportedMethod(
+                'stopscavenge',
+                OPERATIONS_SERVICE_NAME,
+              ),
+            ]
+          : []),
         this.createSupportedMethod('read', GOSSIP_SERVICE_NAME),
         this.createSupportedMethod('stats', MONITORING_SERVICE_NAME),
 
@@ -94,17 +54,7 @@ export class ServerFeaturesController {
           'getsupportedmethods',
           SERVER_FEATURES_SERVICE_NAME,
         ),
-      ].filter(
-        (method) =>
-          !this.mongoBackend ||
-          (method.serviceName !== PERSISTENT_SUBSCRIPTIONS_SERVICE_NAME &&
-            method.serviceName !== MONITORING_SERVICE_NAME &&
-            (method.serviceName !== OPERATIONS_SERVICE_NAME ||
-              (this.mongoScavengeEnabled &&
-                ['startscavenge', 'stopscavenge'].includes(
-                  method.methodName,
-                )))),
-      ),
+      ],
     };
 
     logHotPath('gRPC ServerFeatures.GetSupportedMethods', {

@@ -8,7 +8,7 @@ describe('gRPC inbound message size configuration', () => {
   });
 
   it.each(['', '0', '-1', '4194305', '1.5', '1e3', ' 42', '9'.repeat(10000)])(
-    'rejects unsafe configuration without echoing it',
+    'rejects unsafe configuration without echoing it (case %#)',
     (value) => {
       try {
         parseGrpcReceiveLimit(value);

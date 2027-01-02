@@ -188,7 +188,7 @@ describe('election append reconciliation', () => {
   });
 
   it.each([[seed], [[...seed, { ...target, id: 'other' }]]])(
-    'preserves a retry failure when readback is absent or mismatched',
+    'preserves a retry failure when readback is absent or mismatched (case %#)',
     async (observed) => {
       const t = setup([seed, observed]);
       const failure = new Error('retry failed');

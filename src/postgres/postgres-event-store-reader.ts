@@ -647,7 +647,8 @@ export class PostgresEventStoreReader {
     }
 
     if (stream.revision !== undefined) {
-      return toNumber(stream.revision) - 1;
+      // Subscription cursors identify the last delivered event, unlike inclusive reads.
+      return toNumber(stream.revision);
     }
 
     if (stream.end !== undefined) {

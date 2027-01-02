@@ -1,5 +1,6 @@
 import {
   FORWARDS,
+  WrongExpectedVersionError,
   START,
   StreamDeletedError,
   jsonEvent,
@@ -88,6 +89,7 @@ export function registerTombstoneContractSuite(
         caughtError = error;
       }
 
+      expect(caughtError).toBeInstanceOf(WrongExpectedVersionError);
       expect(caughtError).toMatchObject({
         type: 'wrong-expected-version',
         streamName,

@@ -47,7 +47,10 @@ import { GroupDispatchError } from './group-dispatcher';
 import { requestSize } from './request-size';
 import { endOrdinarySession, OrdinaryCleanup } from './ordinary-cleanup';
 
-import { MongoEventStoreLifecycle } from './mongodb-event-store-lifecycle';
+import {
+  MongoEventStoreLifecycle,
+  type ScavengeState,
+} from './mongodb-event-store-lifecycle';
 import { MongoEventStoreReader } from './mongodb-event-store-reader';
 import {
   safeInteger,
@@ -761,11 +764,7 @@ export class MongoEventStoreService
     }
 
     const scavengeId = randomUUID();
-    const state: {
-      cancelled: boolean;
-      controller: AbortController;
-      task?: Promise<void>;
-    } = {
+    const state: ScavengeState = {
       cancelled: false,
       controller: new AbortController(),
     };
@@ -785,20 +784,27 @@ export class MongoEventStoreService
   stopScavenge(request: StopScavengeReq): ScavengeResp {
     this.denyNativeOperation();
     const scavengeId = request.options?.scavengeId ?? '';
+
+    if (!this.scavengeEnabled) {
+      unsupported('scavenging (disabled by default)');
+    }
+
     const state = this.scavenges.get(scavengeId);
 
-    if (state) {
-      state.cancelled = true;
-      state.controller.abort();
+    if (!state) {
+      throw new GrpcStatusError(
+        'No active scavenge on this instance',
+        status.NOT_FOUND,
+      );
     }
+
+    state.cancelled = true;
+    state.controller.abort();
 
     return { scavengeId, scavengeResult: ScavengeResp_ScavengeResult.Stopped };
   }
 
-  private async runScavenge(state: {
-    cancelled: boolean;
-    controller: AbortController;
-  }): Promise<void> {
+  private async runScavenge(state: ScavengeState): Promise<void> {
     const client = this.infrastructure.getClient();
     const db = client.db(this.infrastructure.getDatabaseName());
     const cursor = db

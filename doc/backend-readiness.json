@@ -1,0 +1,320 @@
+{
+  "base": "0b23bc43cde56266961bb7f66a3b900bf61e1442",
+  "scope": "Factena Backend-Readiness – Analyse, keine Produktionsfreigabe",
+  "source_type": "Repository, Code und Dokumentation; eigene Auswertung, keine normative Vorgabe",
+  "casesPerBackend": [
+    "Append: accepts NO_STREAM for a missing stream and rejects it once the stream exists",
+    "Append: handles explicit revision 0 correctly for append and read boundaries",
+    "Append: preserves event order when appending multiple events in one call",
+    "Append: rejects STREAM_EXISTS for a missing stream and accepts it once the stream exists",
+    "Append: rejects stale expected revisions and keeps stream contents unchanged",
+    "Append: treats an empty append as a no-op on a missing stream",
+    "Append: treats an empty append as a no-op on an existing stream",
+    "Append: writes events and reads them back over the KurrentDB interface",
+    "BatchAppend: appends events through the official client when batching splits the request",
+    "BatchAppend: handles many concurrent batch appends on distinct streams",
+    "BatchAppend: preserves wrong expected version behavior through the official client when batching is enabled",
+    "Read: limits reads with maxCount in both directions",
+    "Read: reads the correct slice when starting from a specific revision",
+    "Read: returns events newest-first when reading backwards",
+    "Read: returns stream not found when reading a missing stream",
+    "ReadAll: filters $all reads by event type",
+    "ReadAll: filters $all reads by stream name prefix",
+    "ReadAll: limits $all reads with maxCount in both directions",
+    "ReadAll: reads the correct slice when starting from a specific position",
+    "ReadAll: returns events newest-first when reading backwards from end",
+    "ReadAll: returns events oldest-first when reading forwards from start",
+    "ReadAll: treats an explicit backward $all position as exclusive",
+    "Restart: keeps persisted events after restarting the backend",
+    "Stream metadata: applies maxAge to stream reads while leaving pre-scavenge history visible in $all",
+    "Stream metadata: applies maxCount to stream reads while leaving pre-scavenge history visible in $all",
+    "Stream metadata: applies truncateBefore to stream reads while leaving pre-scavenge history visible in $all",
+    "Stream metadata: stores deletion-policy metadata and returns it through the client",
+    "Subscriptions: catches up a $all subscription from start and then continues delivering live events",
+    "Subscriptions: catches up from start and then continues delivering live events",
+    "Subscriptions: delivers newly appended events to multiple subscribers on the same stream",
+    "Subscriptions: filters $all subscriptions by stream name prefix during catch-up and live delivery",
+    "Subscriptions: keeps a $all subscription open after catch-up and emits newly appended events",
+    "Subscriptions: keeps a stream subscription open after catch-up and emits newly appended events",
+    "Subscriptions: stops delivering events after unsubscribing from a stream subscription"
+  ],
+  "notRunPerBackend": [
+    "Delete: allows recreating a soft-deleted stream from NO_STREAM without reviving old events in stream reads",
+    "Delete: deletes a stream and makes subsequent reads fail with stream not found",
+    "Delete: rejects stale expected revisions when deleting and keeps the stream intact",
+    "Read: rejects reads from a tombstoned stream as stream deleted",
+    "Tombstone: rejects stale expected revisions when tombstoning and keeps the stream usable",
+    "Tombstone: tombstones a stream and rejects subsequent appends as stream deleted"
+  ],
+  "retry": {
+    "NO_STREAM": [
+      "WrongExpectedVersionError",
+      "ACK"
+    ],
+    "0": [
+      "WrongExpectedVersionError",
+      "ACK"
+    ]
+  },
+  "backendOrder": [
+    "postgres",
+    "mongodb"
+  ],
+  "requirements": [
+    {
+      "id": "BR01",
+      "title": "Ehrliche gRPC-Funktionsliste",
+      "priority": "P0",
+      "postgres": "10 angekündigte Methoden einschließlich StartScavenge und StopScavenge. Unbekannte lokale Job-ID: NOT_FOUND.",
+      "mongodb": "8 angekündigte Methoden in der Standardkonfiguration. Beide Scavenging-RPCs sind standardmäßig deaktiviert und werden nur mit expliziter unsicherer Freigabe angeboten.",
+      "acceptance": "Discovery und direkte RPCs am öffentlichen Server vergleichen. Nicht implementierte Methoden nie anbieten und direkt mit UNIMPLEMENTED ablehnen. Bei unterstützten Methoden die Wirkung nach Neustart belegen.",
+      "evidence": [
+        "test/rpc-capabilities.e2e-spec.ts:236",
+        "test/rpc-capabilities.e2e-spec.ts:292",
+        "test/rpc-capabilities.e2e-spec.ts:321",
+        "test/rpc-capabilities.e2e-spec.ts:376",
+        "test/contracts/scavenge-contract-suite.ts:81",
+        "test/security-surface-contract.node-test.ts:325"
+      ],
+      "depends": [],
+      "decision": "Persistente Gruppen werden derzeit nicht angeboten. Reguläre Stream-Abos bleiben unterstützt. Eine spätere Implementierung ist nicht Teil von BR01.",
+      "acceptance_id": "BR01-A",
+      "verification": "bestanden",
+      "approval": "Zur Umsetzung freigegeben",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Öffentlicher Proxy, direkter gRPC-Aufruf und offizielles SDK; Neustart von Anwendung und Proxy bei unverändertem Datenbankcontainer.",
+      "category": "Kern"
+    },
+    {
+      "id": "BR02",
+      "title": "Schreibwiederholung und Konkurrenz",
+      "priority": "P0",
+      "postgres": "Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust vier von vier Retries mit Originalrevision und -position bestätigt. Abgleich im gesperrten Stream ohne neuen Insert.",
+      "mongodb": "Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust vier von vier Retries bestätigt. Auch bei NO_STREAM zählen IDs statt Nutzdaten; Stream und Event benötigen gültige Herkunftsmarker.",
+      "acceptance": "Mit zwei Prozessen beide Gewinnerreihenfolgen erzwingen. Genau ein Commit je konkurrierender Revision; bei verlorenem ACK mit gleichen IDs und bei abweichenden Daten die vereinbarte Antwort prüfen. IDs, Positionen, Revisionen und Inhalt unabhängig nachlesen.",
+      "evidence": [
+        "src/event-store/append-replay.ts:1",
+        "src/postgres/postgres-append-replay.ts:21",
+        "src/postgres/postgres-event-store.service.ts:217",
+        "src/mongodb/mongodb-append-transaction.ts:193",
+        "test/contracts/suites/append.contract.ts:1",
+        "test/contracts/suites/write-recovery.contract.ts:1",
+        "test/write-recovery.e2e-spec.ts:1",
+        "test/contracts/write-processes.ts:1"
+      ],
+      "depends": [],
+      "decision": "Gleiche geordnete IDs im vollständig gespeicherten Bereich bestätigen das Original, auch bei geändertem Inhalt. NO_STREAM nur für ein einzelnes erstes Event bei Revision 0. Keine Deduplizierungsgarantie für ANY.",
+      "acceptance_id": "BR02-A",
+      "verification": "bestanden",
+      "approval": "Zur Umsetzung freigegeben",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Zwei Adapter- und SDK-Prozesse, kontrollierte Konkurrenz und Abbruch nach Commit vor ACK; SDK- und Datenbank-Readback. 16/16 bestanden.",
+      "category": "Kern"
+    },
+    {
+      "id": "BR03",
+      "title": "Öffentlicher Zugriffsschutz",
+      "priority": "P0",
+      "postgres": "Gesicherter öffentlicher Start nicht verfügbar.",
+      "mongodb": "Nativer Sicherheitsvertrag noch nicht öffentlich aktiviert.",
+      "acceptance": "Mit TLS und echten Clients gültige, fehlende, falsche und widerrufene Rechte für Verwaltung, Lesen, Schreiben, Metadaten, $all und laufende Abos prüfen. Beide Ports und HTTP testen. Kein Datenabfluss, keine unerlaubte Mutation. Nur als vollständigen Modus freigeben.",
+      "evidence": [
+        "doc/public-security-preflight.md:3",
+        "doc/native-mongodb-security-contract.md:3",
+        "website/docs/security.md:7"
+      ],
+      "depends": [
+        "BR01"
+      ],
+      "decision": "",
+      "acceptance_id": "BR03-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR04",
+      "title": "Streams und BatchAppend",
+      "priority": "P1",
+      "postgres": "Gemeinsame Suite über Nest-Testserver.",
+      "mongodb": "Gleiche Suite über separaten Nest-Testserver.",
+      "acceptance": "Gleiche Testnamen auf beiden produktiven Startpfaden. Fehler in der Batchmitte darf keine Teilmenge speichern; überlappende Batch-Antworten korrekt zuordnen. Grenzwerte und Abbruch ohne hängende Aufrufe prüfen.",
+      "evidence": [
+        "src/event-store/event-store-backend.ts:45",
+        "test/contracts/streams-contract-suite.ts:37",
+        "test/streams.e2e-spec.ts:8",
+        "test/mongodb/mongodb-contract.e2e-spec.ts:4",
+        "test/mongodb/mongodb-backend.ts:54"
+      ],
+      "depends": [
+        "BR02"
+      ],
+      "decision": "",
+      "acceptance_id": "BR04-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR05",
+      "title": "Globale Ordnung und Abos",
+      "priority": "P1",
+      "postgres": "Transaktionssperre vor INSERT. Sequenzlücken nach Rollback sind zulässig.",
+      "mongodb": "Transaktionaler Zähler; Change Stream dient zur Benachrichtigung.",
+      "acceptance": "Ersten Writer vor Commit halten, zweiten starten; Commit und Rollback getrennt testen. Laufendes und wiederaufgenommenes $all sowie Stream-Abos gegen gespeicherte IDs und beide Positionsfelder vergleichen. Keine ausgelassenen Commits.",
+      "evidence": [
+        "doc/postgres-global-order.md:3",
+        "src/postgres/postgres-event-store.service.ts:247",
+        "src/mongodb/mongodb-append-transaction.ts:25",
+        "src/mongodb/mongodb-subscription-notifier.ts:1",
+        "test/contracts/suites/all-cursor.contract.ts:15"
+      ],
+      "depends": [
+        "BR04"
+      ],
+      "decision": "",
+      "acceptance_id": "BR05-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR06",
+      "title": "Löschen und Aufbewahrung",
+      "priority": "P1",
+      "postgres": "Scavenge verwaltet aktive Läufe pro Instanz.",
+      "mongodb": "Physische Bereinigung standardmäßig deaktiviert; unsicheres Opt-in ist kein Freigabenachweis.",
+      "acceptance": "In isolierten Datenbanken nach Freigabe: Soft Delete, Wiederanlage, Tombstone und Richtlinienwechsel gegen parallele Writes prüfen. Sichtbarkeit im Stream und in $all vor/nach physischer Bereinigung, letztes Event, Abbruch, Fehler und Wiederanlauf separat belegen.",
+      "evidence": [
+        "src/postgres/postgres-event-store.service.ts:672",
+        "src/mongodb/mongodb-event-store-lifecycle.ts:49",
+        "src/mongodb/mongodb-event-store.service.ts:760",
+        "doc/architecture.md:92",
+        "test/contracts/scavenge-contract-suite.ts:1"
+      ],
+      "depends": [
+        "BR02"
+      ],
+      "decision": "",
+      "acceptance_id": "BR06-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR07",
+      "title": "Grenzen und Fehlersemantik",
+      "priority": "P1",
+      "postgres": "toNumber weist unsichere Ganzzahlen ab.",
+      "mongodb": "safeInteger weist unsichere Werte ab. Linkauflösung bei $>-Events nicht unterstützt.",
+      "acceptance": "Für Revision, Generation und beide Positionswerte die letzte erlaubte und erste abgelehnte Zahl prüfen; kein Runden und keine Teilwrites. Links und Filter mit wirklichen Link-Events testen. SDK-Fehler und gRPC-Status vergleichen.",
+      "evidence": [
+        "src/postgres/postgres-value.ts:9",
+        "src/mongodb/mongodb-values.ts:6",
+        "src/mongodb/mongodb-event-store-reader.ts:195",
+        "doc/postgres-safe-integer-limits.md:3"
+      ],
+      "depends": [
+        "BR01"
+      ],
+      "decision": "64-Bit-Vollbereich oder dokumentierte sichere Teilmenge? Linkauflösung Teil des Vertrags?",
+      "acceptance_id": "BR07-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR08",
+      "title": "Failover und Shutdown",
+      "priority": "P2",
+      "postgres": "Test mit mehreren Adaptern an einer Datenbank ist kein DB-Failover.",
+      "mongodb": "Spezielle Election-, Commit- und Shutdown-Tests vorhanden. Keine Mehrhostabnahme hier.",
+      "acceptance": "Auf getrennter Infrastruktur Primärwechsel vor und nach Commit, Prozessabbruch und Wiederverbindung prüfen. Alle bestätigten IDs erhalten; unklare Ergebnisse separat abgleichen. Abos ab Checkpoint vollständig; Ressourcen nach Shutdown frei.",
+      "evidence": [
+        "test/load-balanced-adapter.e2e-spec.ts:78",
+        "test/mongodb/mongodb-commit-flight-live.e2e-spec.ts:1",
+        "test/mongodb/mongodb-process-shutdown.e2e-spec.ts:1"
+      ],
+      "depends": [
+        "BR05",
+        "BR06"
+      ],
+      "decision": "Zieltopologie, Replikationsgarantien und zulässige Ausfallzeit festlegen.",
+      "acceptance_id": "BR08-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR09",
+      "title": "Wiederherstellung",
+      "priority": "P2",
+      "postgres": "Kein entsprechender PostgreSQL-Wiederherstellungsnachweis im geprüften Material.",
+      "mongodb": "Experimentelles Runbook und Restore-Fixtures vorhanden.",
+      "acceptance": "Unter Schreiblast sichern, in frischer Umgebung zurückspielen, Events, Revisionen, Indizes, ACLs und Checkpoints prüfen; danach weiterlesen und schreiben. RPO/RTO messen.",
+      "evidence": [
+        "doc/mongodb-backup-restore-runbook.md:3",
+        "test/mongodb/mongodb-backup-restore.e2e-spec.ts:1",
+        "src/postgres/postgres-infrastructure.service.ts:1"
+      ],
+      "depends": [
+        "BR03",
+        "BR06"
+      ],
+      "decision": "Zielwerte für Datenverlust und Wiederherstellungszeit vereinbaren.",
+      "acceptance_id": "BR09-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    },
+    {
+      "id": "BR10",
+      "title": "Betriebsdiagnose und Last",
+      "priority": "P2",
+      "postgres": "Metrikpfad vorhanden; kein gleichwertiger Lastnachweis in dieser Analyse.",
+      "mongodb": "Lokaler Standardlastbericht ist kein Vergleich mit gleicher Topologie.",
+      "acceptance": "Gleiche Ressourcen und Durabilität, alternierende Durchgänge gegen Referenz. 100.000 Events in ca. 1-MB-Appends auf einem und mehreren Streams; vollständiger Readback, ACK/unklar/Fehler, p95/p99, Abo-Verzug und Speicher. Bei Überlast begrenzte Warteschlangen, aussagekräftige Metriken und Erholung prüfen.",
+      "evidence": [
+        "src/operations/adapter-stats.service.ts:207",
+        "doc/benchmarks/mongodb-standard-load/README.md:3",
+        "doc/architecture.md:95",
+        "doc/soak-testing.md:1"
+      ],
+      "depends": [
+        "BR08"
+      ],
+      "decision": "Payload-Verteilung, Parallelität, Zeitbudget, Lastdauer und Grenzwerte noch offen.",
+      "acceptance_id": "BR10-A",
+      "verification": "offen",
+      "approval": "Vorschlag",
+      "type": "Anforderung",
+      "domain": "Event Store",
+      "method": "Integrationstest gegen beide realen Backends",
+      "category": "Kern"
+    }
+  ],
+  "retryScope": "Historische serielle Probe am Basiscommit; aktueller Befund unter BR02-A."
+}

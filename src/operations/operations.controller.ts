@@ -3,17 +3,17 @@ import {
   OperationsController as OperationsControllerContract,
   OperationsControllerMethods,
   ScavengeResp,
-  SetNodePriorityReq,
   StartScavengeReq,
   StopScavengeReq,
 } from '../interfaces/operations';
-import { Empty } from '../interfaces/shared';
+import { unsupportedRpc } from '../shared/unsupported-rpc';
 import { AdapterStatsService } from './adapter-stats.service';
 import {
   EVENT_STORE_BACKEND,
   EventStoreBackend,
 } from '../event-store/event-store-backend';
 import { Metadata, status } from '@grpc/grpc-js';
+import { GrpcStatusError } from '../event-store/event-store.errors';
 import { RpcException } from '@nestjs/microservices';
 import {
   extractGrpcMetadata,
@@ -81,67 +81,35 @@ export class OperationsController implements OperationsControllerContract {
       return response;
     } catch (error: unknown) {
       operation.failed();
+
+      if (
+        error instanceof GrpcStatusError &&
+        (error.code === status.UNIMPLEMENTED || error.code === status.NOT_FOUND)
+      ) {
+        throw new RpcException({ code: error.code, message: error.message });
+      }
+
       throw error;
     }
   }
 
-  shutdown(request: Empty, metadata?: Metadata): Empty {
-    logHotPath('gRPC Operations.Shutdown', {
-      summary: summarizeGrpcMetadata(metadata),
-      trace: {
-        metadata: extractGrpcMetadata(metadata),
-        request,
-      },
-    });
-
-    return {};
+  shutdown(): never {
+    return unsupportedRpc('Operations.Shutdown');
   }
 
-  mergeIndexes(request: Empty, metadata?: Metadata): Empty {
-    logHotPath('gRPC Operations.MergeIndexes', {
-      summary: summarizeGrpcMetadata(metadata),
-      trace: {
-        metadata: extractGrpcMetadata(metadata),
-        request,
-      },
-    });
-
-    return {};
+  mergeIndexes(): never {
+    return unsupportedRpc('Operations.MergeIndexes');
   }
 
-  resignNode(request: Empty, metadata?: Metadata): Empty {
-    logHotPath('gRPC Operations.ResignNode', {
-      summary: summarizeGrpcMetadata(metadata),
-      trace: {
-        metadata: extractGrpcMetadata(metadata),
-        request,
-      },
-    });
-
-    return {};
+  resignNode(): never {
+    return unsupportedRpc('Operations.ResignNode');
   }
 
-  setNodePriority(request: SetNodePriorityReq, metadata?: Metadata): Empty {
-    logHotPath('gRPC Operations.SetNodePriority', {
-      summary: summarizeGrpcMetadata(metadata),
-      trace: {
-        metadata: extractGrpcMetadata(metadata),
-        request,
-      },
-    });
-
-    return {};
+  setNodePriority(): never {
+    return unsupportedRpc('Operations.SetNodePriority');
   }
 
-  restartPersistentSubscriptions(request: Empty, metadata?: Metadata): Empty {
-    logHotPath('gRPC Operations.RestartPersistentSubscriptions', {
-      summary: summarizeGrpcMetadata(metadata),
-      trace: {
-        metadata: extractGrpcMetadata(metadata),
-        request,
-      },
-    });
-
-    return {};
+  restartPersistentSubscriptions(): never {
+    return unsupportedRpc('Operations.RestartPersistentSubscriptions');
   }
 }
