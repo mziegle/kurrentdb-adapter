@@ -1,4 +1,7 @@
-import { KurrentDBClient } from '@kurrent/kurrentdb-client';
+import {
+  KurrentDBClient,
+  StreamNotFoundError,
+} from '@kurrent/kurrentdb-client';
 import { GenericContainer, StartedTestContainer, Wait } from 'testcontainers';
 import { wrapClientTimeouts } from '../util/wrap-client-timeouts';
 import {
@@ -32,6 +35,37 @@ async function waitForWarmup(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 2_000));
 }
 
+// The reference can briefly report a deleted stream after acknowledging recreation.
+// Wait for visibility, never retry an incorrect event or a subscription assertion.
+async function awaitRecreation(
+  client: KurrentDBClient,
+  stream: string,
+): Promise<void> {
+  const deadline = Date.now() + 3000;
+
+  for (;;) {
+    try {
+      for await (const { event } of client.readStream(stream, {
+        maxCount: 1,
+      })) {
+        if (event) {
+          return;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof StreamNotFoundError)) {
+        throw error;
+      }
+    }
+
+    if (Date.now() >= deadline) {
+      throw new Error('Recreated stream did not become readable');
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
   const configuredConnectionString =
     process.env.KURRENTDB_TEST_CONNECTION_STRING;
@@ -48,6 +82,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
       getGrpcAddress: () =>
         `${parsed.hostname}:${parsed.port || DEFAULT_KURRENTDB_GRPC_PORT}`,
       supportsRestart: false,
+      awaitRecreation: (stream) => awaitRecreation(client, stream),
       restart: () =>
         Promise.reject(
           new Error(
@@ -107,6 +142,7 @@ export async function setupKurrentDbBackend(): Promise<ScavengeCapableBackend> {
         DEFAULT_KURRENTDB_GRPC_PORT,
       )}`,
     supportsRestart: true,
+    awaitRecreation: (stream) => awaitRecreation(client, stream),
     restart: async () => {
       await client.dispose();
       await container.restart();

@@ -21,4 +21,14 @@ Retention metadata (`$maxCount`, `$maxAge` and `$tb`) hides events from stream r
 
 PostgreSQL global positions use a sequence rather than full KurrentDB position semantics. Factena serializes inserts through commit, subject to the deployment and writer prerequisites in the repository's PostgreSQL global-position ordering guide.
 
-MongoDB retry recognition has limitations and is not an exactly-once guarantee. Read the MongoDB retry compatibility and deployment prerequisites in the repository before relying on it.
+## Retry recognition
+
+For eligible retries, Factena uses the KurrentDB convention of matching event IDs in order at the stream revisions immediately following the expected revision. A match acknowledges the existing events without rewriting them. The returned revision and position refer to the last matched event, not necessarily the current end of the stream.
+
+Both PostgreSQL and MongoDB compare IDs, not event types, data or metadata. A retry with changed content can succeed without storing the change. Use a new ID for a correction.
+
+- With `NO_STREAM`, recognition is limited to one event while it is still the stream’s only event at revision 0. Do not rely on replaying an initial batch or a create request after later appends.
+- With a numeric expected revision, the entire submitted range must already exist in order. A prefix can match, even if later events have been appended. A mismatched ID or a range extending past the last event results in a revision conflict.
+- Use ordinary, live streams. System streams, metadata, retention and recreation can prevent recognition. MongoDB also requires valid retry markers on the stream and each matching event; older data without those markers cannot be recognized.
+
+Event IDs do not guarantee exactly-once delivery. Do not rely on deduplication with `ANY`. See [Event IDs and retries](clients.md#event-ids-and-retries) for client responsibilities and recovery after a lost reply.

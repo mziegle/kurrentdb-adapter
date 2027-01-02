@@ -54,6 +54,7 @@ import {
   isStreamTombstoned,
 } from './postgres-stream-state';
 import { PostgresEventStoreReader } from './postgres-event-store-reader';
+import { findAppendReplay } from './postgres-append-replay';
 import { insertAppendEvents } from './postgres-event-store-append-events';
 import {
   upsertStreamCurrentRevision,
@@ -214,7 +215,24 @@ export class PostgresEventStoreService
       );
 
       if (mismatch) {
+        const replay = await findAppendReplay(
+          client,
+          streamName,
+          streamState,
+          options,
+          proposedMessages,
+        );
+
         await client.query('ROLLBACK');
+
+        if (replay) {
+          return this.appendSuccess(
+            proposedMessages.length,
+            currentRevision,
+            replay.revision,
+            replay.position,
+          );
+        }
 
         return mismatch;
       }

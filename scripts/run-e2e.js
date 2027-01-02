@@ -38,6 +38,12 @@ for (const backend of backends) {
       '--config',
       './test/jest-e2e.json',
       '--runInBand',
+      ...(process.env.FACTENA_JEST_REPORT_DIR
+        ? [
+            '--json',
+            `--outputFile=${process.env.FACTENA_JEST_REPORT_DIR}/${backend}.json`,
+          ]
+        : []),
       ...jestArgs,
       ...suiteArgs,
     ],

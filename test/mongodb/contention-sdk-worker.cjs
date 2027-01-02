@@ -1,7 +1,7 @@
 // Separate SDK promise bank per writer; no raw gRPC.
 // CommonJS is required for this Node worker.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { KurrentDBClient, jsonEvent, WrongExpectedVersionError } = require('@kurrent/kurrentdb-client');
+const { KurrentDBClient, jsonEvent, WrongExpectedVersionError, NO_STREAM } = require('@kurrent/kurrentdb-client');
 const client = KurrentDBClient.connectionString`kurrentdb://127.0.0.1:${process.env.TEST_PORT}?tls=false`;
 
 // No parent remains to receive results; stop this worker and its SDK handles.
@@ -35,7 +35,7 @@ async function append(message) {
       data: message.event.data,
     });
     const result = await client.appendToStream(message.stream, event, {
-      streamState: BigInt(message.revision),
+      streamState: message.revision === 'NO_STREAM' ? NO_STREAM : BigInt(message.revision),
       deadline: 15000,
     });
 
@@ -56,6 +56,7 @@ async function append(message) {
       id: message.id,
       error: {
         name: error instanceof Error ? error.name : undefined,
+        errorType: error instanceof Error ? error.constructor.name : undefined,
         message: error instanceof Error ? error.message : undefined,
         wrongExpectedVersion: error instanceof WrongExpectedVersionError,
       },

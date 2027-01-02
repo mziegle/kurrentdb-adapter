@@ -19,6 +19,7 @@ export type StreamsContractBackend = {
   restart(): Promise<void>;
   dispose(): Promise<void>;
   supportsRestart: boolean;
+  awaitRecreation?(stream: string): Promise<void>;
 };
 
 export type ScavengeCapableBackend = StreamsContractBackend & {

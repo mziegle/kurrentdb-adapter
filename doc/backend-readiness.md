@@ -2,7 +2,7 @@
 
 **Analyse vom 01.01.2027 · Stand `0b23bc43cd` · Keine Produktionsfreigabe.**
 
-Die gemeinsamen Stream-Operationen funktionieren im getesteten Ausschnitt. Die Treiber sind noch nicht austauschbar: Bei einem bereits bestätigten Write kann dieselbe Wiederholung je nach Backend als Erfolg oder Revisionskonflikt zurückkommen. Die ursprünglich beobachteten RPC-Scheinerfolge sind unter BR01 korrigiert. Ein vollständiger öffentlicher Zugriffsschutz fehlt bei beiden.
+Die gemeinsamen Stream-Operationen funktionieren im getesteten Ausschnitt. Die früheren Unterschiede bei der Wiederholung nach ACK-Verlust sind im geprüften Bereich unter BR02-A behoben. Die ursprünglich beobachteten RPC-Scheinerfolge sind unter BR01 korrigiert. Ein vollständiger öffentlicher Zugriffsschutz fehlt bei beiden.
 
 ## Direkter Vergleich zum Analysestand
 
@@ -25,9 +25,9 @@ Node 26.15.1, offizieller Client 1.1.1, Nest-gRPC im Testprozess, echte Wegwerfc
 | `NO_STREAM` wiederholt | `WrongExpectedVersionError` | ACK | nur Original, Revision 0 |
 | Revision `0` wiederholt | `WrongExpectedVersionError` | ACK | Seed und Original, Revisionen 0 und 1 |
 
-Die andere ID wurde in allen Fällen abgewiesen. SDK-Readback prüfte IDs, Reihenfolge, Revision und Daten. Kein Duplikat beobachtet. Das ist eine serielle Beobachtung nach Erfolg, kein Beweis für einen verlorenen ACK, parallele Retries oder Exactly-once. Die zusätzliche Probe ist noch kein CI-Vertrag.
+Die andere ID wurde in allen Fällen abgewiesen. SDK-Readback prüfte IDs, Reihenfolge, Revision und Daten. Kein Duplikat beobachtet. Das ist eine serielle Beobachtung nach Erfolg, kein Beweis für einen verlorenen ACK, parallele Retries oder Exactly-once. Diese Tabelle dokumentiert den damaligen Stand. Der aktuelle CI-Vertrag steht unter BR02-A.
 
-**Reproduktion der gemeinsamen Auswahl** aus dem Repository mit installierten Abhängigkeiten und Docker:
+**Reproduktion der gemeinsamen Auswahl im damaligen Checkout** aus dem Repository mit installierten Abhängigkeiten und Docker:
 
 ```sh
 E2E_BACKEND=dev node --experimental-vm-modules node_modules/jest/bin/jest.js \
@@ -61,12 +61,16 @@ Belege: [test/rpc-capabilities.e2e-spec.ts:236](../test/rpc-capabilities.e2e-spe
 
 ### BR02 · Schreibwiederholung und Konkurrenz (P0)
 
-- **PostgreSQL:** Im Versuch beide identischen Retries abgelehnt. Revisionskonflikt führt zum Rollback.
-- **MongoDB:** Im Versuch beide Retries bestätigt. Erkennung ist an Bedingungen geknüpft und vergleicht IDs, nicht die Nutzdaten.
-- **Entscheidung:** Welche Wiederholungen darf Factena bestätigen? NO_STREAM, exakte Revision, Teilbatch, geänderte Nutzdaten und ANY getrennt festlegen.
-- [ ] **BR02-A** Mit zwei Prozessen beide Gewinnerreihenfolgen erzwingen. Genau ein Commit je konkurrierender Revision; bei verlorenem ACK mit gleichen IDs und bei abweichenden Daten die vereinbarte Antwort prüfen. IDs, Positionen, Revisionen und Inhalt unabhängig nachlesen.
+Vorarbeit: [BR02.0 – Testinfrastruktur harmonisieren](test-harmonisierung.md).
 
-Belege: [postgres-event-store.service.ts:210](../src/postgres/postgres-event-store.service.ts#L210), [mongodb-append-transaction.ts:219](../src/mongodb/mongodb-append-transaction.ts#L219), [mongodb-id-retry-compatibility.md:1](../doc/mongodb-id-retry-compatibility.md#L1), [mongodb-exact-contention-process.e2e-spec.ts:1](../test/mongodb/mongodb-exact-contention-process.e2e-spec.ts#L1)
+- **PostgreSQL:** Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust vier von vier Retries mit Originalrevision und -position bestätigt. Abgleich im gesperrten Stream ohne neuen Insert.
+- **MongoDB:** Beide Gewinnerreihenfolgen korrekt. Nach ACK-Verlust vier von vier Retries bestätigt. Auch bei NO_STREAM zählen IDs statt Nutzdaten; Stream und Event benötigen gültige Herkunftsmarker.
+- **Entscheidung:** Gleiche geordnete IDs im vollständig gespeicherten Bereich bestätigen das Original, auch bei geändertem Inhalt. NO_STREAM nur für ein einzelnes erstes Event bei Revision 0. Keine Deduplizierungsgarantie für ANY.
+- [x] **BR02-A** Mit zwei Prozessen beide Gewinnerreihenfolgen erzwingen. Genau ein Commit je konkurrierender Revision; bei verlorenem ACK mit gleichen IDs und bei abweichenden Daten die vereinbarte Antwort prüfen. IDs, Positionen, Revisionen und Inhalt unabhängig nachlesen.
+
+Belege: [append-replay.ts:1](../src/event-store/append-replay.ts#L1), [postgres-append-replay.ts:21](../src/postgres/postgres-append-replay.ts#L21), [postgres-event-store.service.ts:217](../src/postgres/postgres-event-store.service.ts#L217), [mongodb-append-transaction.ts:193](../src/mongodb/mongodb-append-transaction.ts#L193), [append.contract.ts:1](../test/contracts/suites/append.contract.ts#L1), [write-recovery.contract.ts:1](../test/contracts/suites/write-recovery.contract.ts#L1), [write-recovery.e2e-spec.ts:1](../test/write-recovery.e2e-spec.ts#L1), [write-processes.ts:1](../test/contracts/write-processes.ts#L1)
+
+[Versuchsaufbau](test-harmonisierung.md): 16/16 bestanden, acht je Backend. Der Abbruch erfolgte nach bestätigtem Datenbank-Commit und vor der Antwort. SDK und unabhängiger Datenbank-Readback bestätigten ID, Revision, Position und unveränderte Daten. Kein Nachweis für eine ungewisse Commit-Entscheidung oder Exactly-once.
 
 ### BR03 · Öffentlicher Zugriffsschutz (P0)
 
@@ -90,7 +94,7 @@ Voraussetzung: BR02. Belege: [event-store-backend.ts:45](../src/event-store/even
 - **MongoDB:** Transaktionaler Zähler; Change Stream dient zur Benachrichtigung.
 - [ ] **BR05-A** Ersten Writer vor Commit halten, zweiten starten; Commit und Rollback getrennt testen. Laufendes und wiederaufgenommenes $all sowie Stream-Abos gegen gespeicherte IDs und beide Positionsfelder vergleichen. Keine ausgelassenen Commits.
 
-Voraussetzung: BR04. Belege: [postgres-global-order.md:3](../doc/postgres-global-order.md#L3), [postgres-event-store.service.ts:232](../src/postgres/postgres-event-store.service.ts#L232), [mongodb-append-transaction.ts:25](../src/mongodb/mongodb-append-transaction.ts#L25), [mongodb-subscription-notifier.ts:1](../src/mongodb/mongodb-subscription-notifier.ts#L1), [mongodb-all-cursor.e2e-spec.ts:1](../test/mongodb/mongodb-all-cursor.e2e-spec.ts#L1)
+Voraussetzung: BR04. Belege: [postgres-global-order.md:3](../doc/postgres-global-order.md#L3), [postgres-event-store.service.ts:247](../src/postgres/postgres-event-store.service.ts#L247), [mongodb-append-transaction.ts:25](../src/mongodb/mongodb-append-transaction.ts#L25), [mongodb-subscription-notifier.ts:1](../src/mongodb/mongodb-subscription-notifier.ts#L1), [all-cursor.contract.ts:15](../test/contracts/suites/all-cursor.contract.ts#L15)
 
 ### BR06 · Löschen und Aufbewahrung (P1)
 
@@ -98,7 +102,7 @@ Voraussetzung: BR04. Belege: [postgres-global-order.md:3](../doc/postgres-global
 - **MongoDB:** Physische Bereinigung standardmäßig deaktiviert; unsicheres Opt-in ist kein Freigabenachweis.
 - [ ] **BR06-A** In isolierten Datenbanken nach Freigabe: Soft Delete, Wiederanlage, Tombstone und Richtlinienwechsel gegen parallele Writes prüfen. Sichtbarkeit im Stream und in $all vor/nach physischer Bereinigung, letztes Event, Abbruch, Fehler und Wiederanlauf separat belegen.
 
-Voraussetzung: BR02. Belege: [postgres-event-store.service.ts:654](../src/postgres/postgres-event-store.service.ts#L654), [mongodb-event-store-lifecycle.ts:49](../src/mongodb/mongodb-event-store-lifecycle.ts#L49), [mongodb-event-store.service.ts:760](../src/mongodb/mongodb-event-store.service.ts#L760), [architecture.md:92](../doc/architecture.md#L92), [scavenge-contract-suite.ts:1](../test/contracts/scavenge-contract-suite.ts#L1)
+Voraussetzung: BR02. Belege: [postgres-event-store.service.ts:672](../src/postgres/postgres-event-store.service.ts#L672), [mongodb-event-store-lifecycle.ts:49](../src/mongodb/mongodb-event-store-lifecycle.ts#L49), [mongodb-event-store.service.ts:760](../src/mongodb/mongodb-event-store.service.ts#L760), [architecture.md:92](../doc/architecture.md#L92), [scavenge-contract-suite.ts:1](../test/contracts/scavenge-contract-suite.ts#L1)
 
 ### BR07 · Grenzen und Fehlersemantik (P1)
 
